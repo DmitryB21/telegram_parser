@@ -1,0 +1,8 @@
+.env
+*.session
+__pycache__/
+.csv
+/telegram_parser/temp/
+/Материалы для УИИ Telegram-20250917T165333Z-1-001/
+.log
+temp/

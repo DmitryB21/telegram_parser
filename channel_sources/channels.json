@@ -1,0 +1,144 @@
+{
+    "channels": [
+        {
+            "name": "Mash",
+            "username": "breakingmash",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "RT на русском",
+            "username": "rt_russian",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "Baza",
+            "username": "bazabazon",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "Медуза",
+            "username": "meduza_io",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Яндекс",
+            "username": "yandex",
+            "category": "Новости, технологии"
+        },
+        {
+            "name": "TASS",
+            "username": "tass_agency",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "РИА Новости",
+            "username": "rian_ru",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "ВЧК-ОГПУ",
+            "username": "vchkogpu",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "South Front",
+            "username": "southfronteng",
+            "category": "Геополитика, военные новости"
+        },
+        {
+            "name": "Кремль. Новости",
+            "username": "news_kremlin_eng",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "Vedomosti",
+            "username": "vedomosti",
+            "category": "Экономика, новости"
+        },
+        {
+            "name": "Коммерсантъ",
+            "username": "kommersant",
+            "category": "Экономика, новости"
+        },
+        {
+            "name": "РБК",
+            "username": "rbc_news",
+            "category": "Экономика, новости"
+        },
+        {
+            "name": "TV Rain",
+            "username": "tvrain",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Readovka",
+            "username": "readovka",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "Раньше всех",
+            "username": "ransevshe",
+            "category": "Новости, мемы"
+        },
+        {
+            "name": "Прямой Эфир • Новости",
+            "username": "prianoi",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "Intel Slava Z",
+            "username": "intelslava_z",
+            "category": "Новости, геополитика"
+        },
+        {
+            "name": "GGSTANDOFF",
+            "username": "ggstandoff",
+            "category": "Игры, сообщество"
+        },
+        {
+            "name": "Lenta.ru",
+            "username": "lenta_ru",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "РИА Новости. Наука",
+            "username": "rian_science",
+            "category": "Наука, технологии"
+        },
+        {
+            "name": "Medialeaks",
+            "username": "medialeaks",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "РИА Новости. Культура",
+            "username": "rian_culture",
+            "category": "Культура, аналитика"
+        },
+        {
+            "name": "Sputnik Россия",
+            "username": "sputnik_russia",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "ТАСС Спорт",
+            "username": "tass_sport",
+            "category": "Спорт"
+        },
+        {
+            "name": "Спорт-Экспресс",
+            "username": "sport_express",
+            "category": "Спорт"
+        },
+        {
+            "name": "РИА Новости. Политика",
+            "username": "rian_politics",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "Новая Газета",
+            "username": "novaya_gazeta",
+            "category": "Новости, расследования"
+        }
+    ]
+}

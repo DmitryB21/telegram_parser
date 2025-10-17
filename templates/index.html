@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Панель управления парсером Telegram</title>
+    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>📡 Панель управления парсером Telegram</h1>
+        
+        <div class="grid-container">
+            <!-- 1. Парсинг из файла -->
+            <div class="card">
+                <h2>1. Парсинг из файла</h2>
+                
+                <div class="form-group">
+                    <label for="source-files">Выберите файл-источник:</label>
+                    <select id="source-files" name="source-files"></select>
+                </div>
+                
+                <div id="file-info" class="info-box" style="display: none;">
+                    <p><span class="label">Всего каналов в файле:</span> <span id="total-channels">0</span></p>
+                </div>
+                
+                <div class="form-group">
+                    <label for="channel-limit">Количество каналов для парсинга (0 = все):</label>
+                    <input type="number" id="channel-limit" value="0" min="0">
+                </div>
+                
+                <div class="form-group">
+                    <label for="limit-file">Лимит сообщений на канал (0 = без лимита):</label>
+                    <input type="number" id="limit-file" value="100" min="0">
+                </div>
+                
+                <button id="start-parse-file">🚀 Запустить парсинг из файла</button>
+            </div>
+
+            <!-- 2. Поиск и Ad-hoc парсинг -->
+            <div class="card">
+                <h2>2. Поиск и Ad-hoc парсинг</h2>
+                
+                <div class="form-group">
+                    <label for="search-query">Поиск каналов по ключевому слову:</label>
+                    <div class="search-box">
+                        <input type="text" id="search-query" placeholder="Введите запрос, например: современное искусство">
+                        <button id="search-button">🔍 Найти</button>
+                    </div>
+                </div>
+                
+                <div id="search-results-container">
+                    <h4>Результаты поиска:</h4>
+                    <div id="search-results"></div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="limit-search">Лимит сообщений на канал (0 = без лимита):</label>
+                    <input type="number" id="limit-search" value="1" min="0">
+                </div>
+                
+                <button id="start-parse-search" disabled>🎯 Запустить парсинг для выбранных</button>
+            </div>
+        </div>
+
+        <!-- 3. Мониторинг задач -->
+        <div class="card full-width monitoring-section">
+            <div class="modal-header">
+                <h2>📊 Мониторинг задач</h2>
+                <div class="monitoring-controls">
+                    <div class="auto-refresh">
+                        <input type="checkbox" id="auto-refresh" checked>
+                        <label for="auto-refresh">Автообновление</label>
+                    </div>
+                    <button id="refresh-tasks" class="btn-small">🔄 Обновить</button>
+                    <button id="clear-completed" class="btn-small btn-danger">🗑️ Очистить завершенные</button>
+                </div>
+            </div>
+            
+            <div class="table-container">
+                <table id="tasks-table">
+                    <thead>
+                        <tr>
+                            <th>ID Задачи</th>
+                            <th>Тип</th>
+                            <th>Статус</th>
+                            <th>Прогресс</th>
+                            <th>Время постановки в очередь</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Строки задач будут добавляться динамически -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 4. Системная информация -->
+        <div class="card full-width">
+            <h2>ℹ️ Системная информация</h2>
+            <div id="system-info" class="info-box">
+                <p>Загружается...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно для деталей задачи -->
+    <div id="taskModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🔍 Детальная информация о задаче</h3>
+                <span class="close">&times;</span>
+            </div>
+            <div class="task-details">
+                <!-- Контент будет заполняться динамически -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Логи в реальном времени -->
+    <div class="card full-width" style="margin-top: 20px;">
+        <div class="modal-header">
+            <h2>📋 Логи в реальном времени</h2>
+            <div class="monitoring-controls">
+                <button id="toggle-logs" class="btn-small">▼ Показать/Скрыть</button>
+                <button id="clear-logs" class="btn-small btn-danger">🗑️ Очистить</button>
+                <select id="log-level" class="btn-small">
+                    <option value="all">Все уровни</option>
+                    <option value="INFO">Информация</option>
+                    <option value="WARNING">Предупреждения</option>
+                    <option value="ERROR">Ошибки</option>
+                </select>
+            </div>
+        </div>
+        
+        <div id="logs-container" class="logs-container" style="display: none; max-height: 400px; overflow-y: auto;">
+            <div id="logs-content">
+                <!-- Логи будут добавляться сюда -->
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('send_static', path='script.js') }}"></script>
+    
+    <script>
+        // === Дополнительные функции для улучшенного интерфейса ===
+        
+        document.getElementById('auto-refresh').addEventListener('change', function() {
+            if (this.checked) {
+                startAutoRefresh();
+            } else {
+                stopAutoRefresh();
+            }
+        });
+
+        document.getElementById('refresh-tasks').addEventListener('click', function() {
+            updateTasksStatus();
+            showNotification('Задачи обновлены', 'info');
+        });
+
+        document.getElementById('clear-completed').addEventListener('click', function() {
+            const completedRows = document.querySelectorAll('.task-row.completed, .task-row.failed');
+            completedRows.forEach(row => {
+                row.remove();
+            });
+            showNotification('Завершенные задачи удалены', 'success');
+        });
+
+        document.getElementById('toggle-logs').addEventListener('click', function() {
+            const logsContainer = document.getElementById('logs-container');
+            if (logsContainer.style.display === 'none') {
+                logsContainer.style.display = 'block';
+                loadLogs();
+            } else {
+                logsContainer.style.display = 'none';
+            }
+        });
+
+        document.getElementById('clear-logs').addEventListener('click', function() {
+            document.getElementById('logs-content').innerHTML = '';
+        });
+
+        // === Загрузка системной информации ===
+        async function loadSystemInfo() {
+            try {
+                const response = await fetch('/api/v1/system/info');
+                const data = await response.json();
+                
+                const systemInfo = document.getElementById('system-info');
+                systemInfo.innerHTML = `
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-value">${data.sources_files.length}</div>
+                            <div class="stat-label">Файлов источников</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">${data.active_tasks}</div>
+                            <div class="stat-label">Активных задач</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">${data.sources_directory_exists ? '✅' : '❌'}</div>
+                            <div class="stat-label">Директория каналов</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">${data.redis_connected ? '✅' : '❌'}</div>
+                            <div class="stat-label">Redis подключение</div>
+                        </div>
+                    </div>
+                    <p><strong>Директория приложения:</strong> ${data.app_directory}</p>
+                    <p><strong>Директория источников:</strong> ${data.sources_directory}</p>
+                `;
+            } catch (error) {
+                console.error('Ошибка загрузки системной информации:', error);
+                document.getElementById('system-info').innerHTML = 
+                    '<p style="color: #e74c3c;">Ошибка загрузки системной информации</p>';
+            }
+        }
+
+        // === Загрузка логов ===
+        async function loadLogs() {
+            try {
+                const response = await fetch('/api/v1/logs/progress?limit=50');
+                const data = await response.json();
+                
+                const logsContent = document.getElementById('logs-content');
+                logsContent.innerHTML = '';
+                
+                if (data.logs && data.logs.length > 0) {
+                    data.logs.forEach(log => {
+                        const logEntry = document.createElement('div');
+                        logEntry.className = 'log-entry';
+                        logEntry.innerHTML = `
+                            <span class="log-timestamp">${new Date(log.timestamp).toLocaleString()}</span>
+                            <span class="log-task">[${log.task_id}]</span>
+                            <span class="log-status">${log.status}</span>
+                            ${log.progress && log.progress.stage ? 
+                                `<span class="log-stage">${log.progress.stage}</span>` : ''}
+                            ${log.error ? `<span class="log-error" style="color: #e74c3c;">${log.error}</span>` : ''}
+                        `;
+                        logsContent.appendChild(logEntry);
+                    });
+                    
+                    // Скролл вниз к последним логам
+                    logsContent.scrollTop = logsContent.scrollHeight;
+                } else {
+                    logsContent.innerHTML = '<div class="log-entry">Нет доступных логов</div>';
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки логов:', error);
+            }
+        }
+
+        // === Инициализация при загрузке страницы ===
+        document.addEventListener('DOMContentLoaded', function() {
+            loadSystemInfo();
+            
+            // Обновление системной информации каждые 30 секунд
+            setInterval(loadSystemInfo, 30000);
+            
+            // Автообновление логов если они показаны
+            setInterval(() => {
+                const logsContainer = document.getElementById('logs-container');
+                if (logsContainer.style.display !== 'none') {
+                    loadLogs();
+                }
+            }, 5000);
+        });
+    </script>
+</body>
+</html>
