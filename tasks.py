@@ -21,6 +21,9 @@ from .parser_app.channel_provider import (
     validate_channel_data
 )
 
+# Импорт задач Pro-режима для регистрации в Huey
+from .pro_mode.tasks_pro import index_messages_batch, index_new_messages_worker
+
 # Настройка детального логирования
 logging.basicConfig(
     level=logging.INFO,

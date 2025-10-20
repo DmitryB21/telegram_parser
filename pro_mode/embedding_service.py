@@ -1,0 +1,330 @@
+"""
+Модуль для работы с эмбеддингами и векторным поиском
+Интеграция с OpenAI и Qdrant
+"""
+
+import asyncio
+import logging
+from typing import List, Dict, Any, Optional, Tuple
+import openai
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
+import numpy as np
+from telegram_parser.config_utils import get_config
+
+logger = logging.getLogger(__name__)
+
+class EmbeddingProvider:
+    """Абстрактный класс для провайдеров эмбеддингов"""
+    
+    def __init__(self, model_name: str):
+        self.model_name = model_name
+    
+    async def get_embedding(self, text: str) -> List[float]:
+        """Получить эмбеддинг для текста"""
+        raise NotImplementedError
+    
+    def get_dimension(self) -> int:
+        """Получить размерность эмбеддинга"""
+        raise NotImplementedError
+
+class LocalEmbeddingProvider(EmbeddingProvider):
+    """Локальный провайдер эмбеддингов (заглушка)"""
+    
+    def __init__(self, model_name: str = 'local-sentence-transformers'):
+        super().__init__(model_name)
+        self.dimension = 384  # Стандартная размерность для sentence-transformers
+    
+    async def get_embedding(self, text: str) -> List[float]:
+        """Получить эмбеддинг для текста (заглушка)"""
+        # Простая заглушка - возвращаем детерминированный вектор на основе хеша текста
+        import hashlib
+        import random
+        
+        # Создаем детерминированный seed на основе текста
+        text_hash = int(hashlib.md5(text.encode()).hexdigest()[:8], 16)
+        random.seed(text_hash)
+        
+        # Генерируем вектор
+        vector = [random.random() for _ in range(self.dimension)]
+        
+        # Нормализуем вектор
+        norm = sum(x*x for x in vector) ** 0.5
+        return [x/norm for x in vector]
+    
+    def get_dimension(self) -> int:
+        """Получить размерность эмбеддингов"""
+        return self.dimension
+
+class OpenAIEmbeddingProvider(EmbeddingProvider):
+    """Провайдер эмбеддингов OpenAI"""
+    
+    def __init__(self, api_key: str, model_name: str = "text-embedding-3-large"):
+        super().__init__(model_name)
+        # Инициализация клиента OpenAI (совместимость с openai>=1)
+        try:
+            from openai import AsyncOpenAI
+            self.client = AsyncOpenAI(api_key=api_key)
+        except Exception:
+            # Fallback на синхронный клиент с обёрткой
+            openai.api_key = api_key
+            self.client = None
+        self.dimension = 3072 if "3-large" in model_name else 1536
+    
+    async def get_embedding(self, text: str) -> List[float]:
+        """Получить эмбеддинг через OpenAI API"""
+        try:
+            if self.client is not None:
+                response = await self.client.embeddings.create(
+                    model=self.model_name,
+                    input=text,
+                    encoding_format="float"
+                )
+                return response.data[0].embedding
+            # Синхронный fallback
+            response = openai.embeddings.create(model=self.model_name, input=text)
+            return response.data[0].embedding
+        except Exception as e:
+            logger.error(f"Ошибка получения эмбеддинга OpenAI: {e}")
+            raise
+    
+    def get_dimension(self) -> int:
+        return self.dimension
+
+class QdrantManager:
+    """Менеджер для работы с Qdrant"""
+    
+    def __init__(self, host: str = "localhost", port: int = 6333):
+        self.client = QdrantClient(host=host, port=port)
+        self.collection_name = "telegram_messages"
+    
+    async def create_collection(self, vector_size: int):
+        """Создать коллекцию в Qdrant"""
+        try:
+            # Проверим наличие, создадим при необходимости
+            collections = self.client.get_collections().collections
+            if any(c.name == self.collection_name for c in collections):
+                logger.info(f"Коллекция {self.collection_name} уже существует")
+                return
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(
+                    size=vector_size,
+                    distance=Distance.COSINE
+                )
+            )
+            logger.info(f"Коллекция {self.collection_name} создана")
+        except Exception as e:
+            logger.error(f"Ошибка создания/получения коллекции: {e}")
+            raise
+    
+    async def upsert_embedding(self, point_id: str, vector: List[float], payload: Dict[str, Any]):
+        """Добавить/обновить эмбеддинг в коллекции"""
+        try:
+            point = PointStruct(
+                id=point_id,
+                vector=vector,
+                payload=payload
+            )
+            self.client.upsert(
+                collection_name=self.collection_name,
+                points=[point]
+            )
+            logger.debug(f"Эмбеддинг {point_id} добавлен в Qdrant")
+        except Exception as e:
+            logger.error(f"Ошибка добавления эмбеддинга: {e}")
+            raise
+    
+    async def get_collections(self):
+        """Получить список коллекций (тонкая обёртка над клиентом)"""
+        try:
+            return self.client.get_collections()
+        except Exception as e:
+            logger.error(f"Ошибка получения списка коллекций Qdrant: {e}")
+            raise
+
+    async def count_points(self, collection_name: str, exact: bool = True) -> int:
+        """Подсчитать количество точек в коллекции"""
+        try:
+            result = self.client.count(collection_name=collection_name, exact=exact)
+            # result может быть dict или объект с полем count в зависимости от версии клиента
+            return int(getattr(result, 'count', result.get('count', 0)))
+        except Exception as e:
+            logger.error(f"Ошибка подсчёта точек в коллекции '{collection_name}': {e}")
+            return 0
+
+    async def search_similar(self, query_vector: List[float], limit: int = 10, 
+                           filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Поиск похожих векторов"""
+        try:
+            search_filter = None
+            if filters:
+                conditions = []
+                if 'channel_id' in filters:
+                    conditions.append(
+                        FieldCondition(key="channel_id", match=MatchValue(value=filters['channel_id']))
+                    )
+                if 'date_from' in filters:
+                    conditions.append(
+                        FieldCondition(key="date", range={"gte": filters['date_from']})
+                    )
+                if 'date_to' in filters:
+                    conditions.append(
+                        FieldCondition(key="date", range={"lte": filters['date_to']})
+                    )
+                if conditions:
+                    search_filter = Filter(must=conditions)
+            
+            results = self.client.search(
+                collection_name=self.collection_name,
+                query_vector=query_vector,
+                limit=limit,
+                query_filter=search_filter
+            )
+            
+            return [
+                {
+                    'id': result.id,
+                    'score': result.score,
+                    'payload': result.payload
+                }
+                for result in results
+            ]
+        except Exception as e:
+            logger.error(f"Ошибка поиска в Qdrant: {e}")
+            raise
+    
+    async def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
+        """Получить информацию о коллекции"""
+        try:
+            info = self.client.get_collection(collection_name)
+            return {
+                "points_count": info.points_count,
+                "vectors_count": info.vectors_count,
+                "status": info.status,
+                "optimizer_status": info.optimizer_status
+            }
+        except Exception as e:
+            logger.error(f"Ошибка получения информации о коллекции: {e}")
+            return {"points_count": 0, "vectors_count": 0}
+
+class EmbeddingService:
+    """Сервис для работы с эмбеддингами"""
+    
+    def __init__(self):
+        config = get_config()
+        # Безопасное чтение из configparser
+        api_key = ''
+        embedding_model = 'text-embedding-3-large'
+        qdrant_host = 'localhost'
+        qdrant_port = 6333
+
+        try:
+            if 'openai' in config:
+                api_key = config['openai'].get('api_key', api_key)
+                embedding_model = config['openai'].get('embedding_model', embedding_model)
+            if 'qdrant' in config:
+                qdrant_host = config['qdrant'].get('host', qdrant_host)
+                qdrant_port = int(config['qdrant'].get('port', qdrant_port))
+        except Exception:
+            # Если по каким-то причинам структура конфигурации неожиданная, используем значения по умолчанию
+            pass
+
+        # Используем локальный провайдер, если нет API ключа OpenAI
+        if api_key and api_key.strip() and api_key != 'ENV:OPENAI_API_KEY':
+            try:
+                self.provider = OpenAIEmbeddingProvider(
+                    api_key=api_key,
+                    model_name=embedding_model
+                )
+                logger.info("Используется OpenAI провайдер эмбеддингов")
+            except Exception as e:
+                logger.warning(f"Не удалось инициализировать OpenAI: {e}. Используется локальный провайдер.")
+                self.provider = LocalEmbeddingProvider()
+        else:
+            logger.info("API ключ OpenAI не найден или пустой. Используется локальный провайдер эмбеддингов")
+            self.provider = LocalEmbeddingProvider()
+        self.qdrant = QdrantManager(
+            host=qdrant_host,
+            port=qdrant_port
+        )
+    
+    async def initialize(self):
+        """Инициализация сервиса"""
+        await self.qdrant.create_collection(self.provider.get_dimension())
+    
+    async def process_message(self, message_id: int, text: str, channel_id: int, 
+                            published_at: str) -> str:
+        """Обработать сообщение: создать эмбеддинг и сохранить в Qdrant"""
+        try:
+            # Получаем эмбеддинг
+            embedding = await self.provider.get_embedding(text)
+            
+            # Формируем payload для Qdrant
+            payload = {
+                'message_id': message_id,
+                'channel_id': channel_id,
+                'date': published_at,
+                'text_preview': text[:200] + "..." if len(text) > 200 else text
+            }
+            
+            # Сохраняем в Qdrant (используем message_id как числовой ID)
+            await self.qdrant.upsert_embedding(message_id, embedding, payload)
+            
+            # Сохраняем метаданные в PostgreSQL
+            await self._save_embedding_metadata(message_id, embedding)
+            
+            logger.info(f"Сообщение {message_id} обработано и добавлено в Qdrant")
+            return str(message_id)
+            
+        except Exception as e:
+            logger.error(f"Ошибка обработки сообщения {message_id}: {e}")
+            raise
+    
+    async def search_semantic(self, query: str, limit: int = 10, 
+                            filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Семантический поиск"""
+        try:
+            # Получаем эмбеддинг запроса
+            query_embedding = await self.provider.get_embedding(query)
+            
+            # Ищем в Qdrant
+            results = await self.qdrant.search_similar(query_embedding, limit, filters)
+            
+            return results
+            
+        except Exception as e:
+            logger.error(f"Ошибка семантического поиска: {e}")
+            raise
+    
+    async def _save_embedding_metadata(self, message_id: int, embedding: List[float]) -> None:
+        """Сохранить метаданные эмбеддинга в PostgreSQL"""
+        try:
+            config = get_config()
+            import asyncpg
+            
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Сохраняем запись о том, что эмбеддинг создан
+            await conn.execute("""
+                INSERT INTO embeddings (message_id, model, vector_id, embedding_dim)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (message_id, model) DO UPDATE SET
+                    vector_id = EXCLUDED.vector_id,
+                    embedding_dim = EXCLUDED.embedding_dim,
+                    created_at = NOW()
+            """, 
+            message_id, 
+            self.provider.model_name, 
+            str(message_id),  # vector_id в Qdrant
+            len(embedding)    # размерность вектора
+            )
+            
+            await conn.close()
+            logger.debug(f"Метаданные эмбеддинга для сообщения {message_id} сохранены в PostgreSQL")
+            
+        except Exception as e:
+            logger.error(f"Ошибка сохранения метаданных эмбеддинга: {e}")
+
+# Глобальный экземпляр сервиса
+embedding_service = EmbeddingService()

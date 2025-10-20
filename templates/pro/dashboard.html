@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro-режим - Нейро-ассистент для аналитики новостей</title>
+    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('send_static', path='pro-style.css') }}">
+</head>
+<body>
+    <div class="pro-container">
+        <!-- Навигация Pro-режима -->
+        <nav class="pro-nav">
+            <div class="nav-brand">
+                <h1>🚀 Pro-режим</h1>
+                <span class="nav-subtitle">Нейро-ассистент для аналитики новостей</span>
+            </div>
+            <div class="nav-links">
+                <a href="/pro/" class="nav-link active">📊 Дашборд</a>
+                <a href="/pro/feed" class="nav-link">📰 Лента</a>
+                <a href="/pro/search" class="nav-link">🔍 Поиск</a>
+                <a href="/pro/trends" class="nav-link">📈 Тренды</a>
+                <a href="/pro/onboarding" class="nav-link">⚙️ Настройки</a>
+                <a href="/" class="nav-link back-link">← Назад к основному</a>
+            </div>
+        </nav>
+
+        <!-- Основной контент -->
+        <main class="pro-main">
+            <div class="dashboard-grid">
+                <!-- Статистика -->
+                <div class="stats-card">
+                    <h3>📊 Общая статистика</h3>
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-value" id="total-messages">-</div>
+                            <div class="stat-label">Сообщений</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="total-events">-</div>
+                            <div class="stat-label">Событий</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="total-topics">-</div>
+                            <div class="stat-label">Тем</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="total-channels">-</div>
+                            <div class="stat-label">Каналов</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Топ тренды -->
+                <div class="trends-card">
+                    <h3>🔥 Топ тренды сегодня</h3>
+                    <div id="trends-list" class="trends-list">
+                        <div class="loading">Загрузка трендов...</div>
+                    </div>
+                </div>
+
+                <!-- Последние события -->
+                <div class="events-card">
+                    <h3>📰 Последние события</h3>
+                    <div id="recent-events" class="events-list">
+                        <div class="loading">Загрузка событий...</div>
+                    </div>
+                </div>
+
+                <!-- Быстрые действия -->
+                <div class="actions-card">
+                    <h3>⚡ Быстрые действия</h3>
+                    <div class="action-buttons">
+                        <button class="action-btn" onclick="window.location.href='/pro/search'">
+                            🔍 Семантический поиск
+                        </button>
+                        <button class="action-btn" onclick="window.location.href='/pro/feed'">
+                            📰 Персонализированная лента
+                        </button>
+                        <button class="action-btn" onclick="window.location.href='/pro/trends'">
+                            📈 Анализ трендов
+                        </button>
+                        <button class="action-btn" onclick="triggerIndexing()">
+                            ⚙️ Индексировать сейчас
+                        </button>
+                        <button class="action-btn" onclick="window.location.href='/pro/onboarding'">
+                            ⚙️ Настройка интересов
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Мониторинг системы (перемещено в конец) -->
+                <div class="monitoring-card">
+                    <h3>🔧 Мониторинг системы</h3>
+                    <div class="monitoring-grid">
+                        <div class="monitor-item">
+                            <div class="monitor-label">Индексация</div>
+                            <div class="monitor-value">
+                                <span id="mon-indexed-count">-</span> / <span id="mon-total-messages">-</span>
+                                <div class="progress-bar">
+                                    <div class="progress-fill" id="mon-indexing-progress" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="monitor-item">
+                            <div class="monitor-label">Qdrant</div>
+                            <div class="monitor-value" id="mon-qdrant-status">❌ Проверка...</div>
+                        </div>
+                        <div class="monitor-item">
+                            <div class="monitor-label">Коллекции</div>
+                            <div class="monitor-value" id="mon-collections-count">-</div>
+                        </div>
+                        <div class="monitor-item">
+                            <div class="monitor-label">Векторы</div>
+                            <div class="monitor-value" id="mon-vectors-count">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // Загрузка статистики дашборда
+        async function loadDashboardStats() {
+            try {
+                // Загружаем мониторинг системы
+                const statsResponse = await fetch('/pro/api/stats');
+                const statsData = await statsResponse.json();
+                
+                if (statsData) {
+                    // Обновляем статистику индексации
+                    document.getElementById('mon-indexed-count').textContent = statsData.indexed_messages || 0;
+                    document.getElementById('mon-total-messages').textContent = statsData.total_messages || 0;
+                    
+                    // Обновляем прогресс-бар
+                    const progressBar = document.getElementById('mon-indexing-progress');
+                    const progress = (statsData.total_messages > 0) ? (statsData.indexing_progress || 0) : 0;
+                    progressBar.style.width = `${progress}%`;
+                    progressBar.textContent = `${progress}%`;
+                    
+                    // Обновляем статус Qdrant
+                    document.getElementById('mon-qdrant-status').textContent = statsData.qdrant_status || '❌ Неизвестно';
+                    
+                    // Обновляем количество коллекций и векторов
+                    document.getElementById('mon-collections-count').textContent = statsData.collections_count || 0;
+                    document.getElementById('mon-vectors-count').textContent = statsData.collection_info?.vectors_count || 0;
+                }
+                
+                // Загружаем тренды
+                const trendsResponse = await fetch('/pro/api/trends?period=daily&limit=5');
+                const trendsData = await trendsResponse.json();
+                
+                if (trendsData.trends) {
+                    const trendsList = document.getElementById('trends-list');
+                    trendsList.innerHTML = '';
+                    
+                    trendsData.trends.forEach((trend, index) => {
+                        const trendItem = document.createElement('div');
+                        trendItem.className = 'trend-item';
+                        trendItem.innerHTML = `
+                            <div class="trend-rank">${index + 1}</div>
+                            <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
+                            <div class="trend-count">${trend.mention_count}</div>
+                        `;
+                        trendsList.appendChild(trendItem);
+                    });
+                }
+                
+                // Загружаем последние события
+                const eventsResponse = await fetch('/pro/api/feed?limit=5');
+                const eventsData = await eventsResponse.json();
+                
+                if (eventsData.events) {
+                    const eventsList = document.getElementById('recent-events');
+                    eventsList.innerHTML = '';
+                    
+                    eventsData.events.forEach(event => {
+                        const eventItem = document.createElement('div');
+                        eventItem.className = 'event-item';
+                        eventItem.innerHTML = `
+                            <div class="event-title">${event.title}</div>
+                            <div class="event-meta">
+                                ${event.message_count} сообщений • ${event.channel_names ? event.channel_names.length : 0} каналов
+                            </div>
+                        `;
+                        eventsList.appendChild(eventItem);
+                    });
+                }
+                
+            } catch (error) {
+                console.error('Ошибка загрузки статистики:', error);
+                document.getElementById('trends-list').innerHTML = '<div class="error">Ошибка загрузки</div>';
+                document.getElementById('recent-events').innerHTML = '<div class="error">Ошибка загрузки</div>';
+            }
+        }
+
+        // Инициализация при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            loadDashboardStats();
+            
+            // Обновление каждые 30 секунд
+            setInterval(loadDashboardStats, 30000);
+        });
+
+        async function triggerIndexing() {
+            try {
+                const res = await fetch('/pro/api/index', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ limit: 1000 })
+                });
+                const data = await res.json();
+                alert(data.status === 'queued' ? 'Индексация поставлена в очередь' : (data.error || 'Ошибка'));
+            } catch (e) {
+                alert('Ошибка постановки индексации');
+            }
+        }
+    </script>
+</body>
+</html>

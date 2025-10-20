@@ -22,8 +22,14 @@ from .tasks import (
 from .parser_app.telegram_client_manager import TelegramClientManager
 from .parser_app.channel_searcher import ChannelSearcher
 
+# Импорт Pro-режима
+from .pro_mode.api import pro_bp
+
 
 app = Flask(__name__)
+
+# Регистрация Blueprint для Pro-режима
+app.register_blueprint(pro_bp)
 
 config = get_config()
 REDIS_HOST = config['redis']['host']
