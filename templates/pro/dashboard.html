@@ -83,6 +83,13 @@
                         <button class="action-btn" onclick="triggerIndexing()">
                             ⚙️ Индексировать сейчас
                         </button>
+                        <div class="action-row">
+                            <label>Порог схожести:</label>
+                            <input id="dedup-threshold" type="number" min="0" max="1" step="0.01" value="0.8" style="width:100px;">
+                            <label>Лимит сообщений:</label>
+                            <input id="dedup-limit" type="number" min="10" step="10" value="1000" style="width:120px;">
+                            <button class="action-btn" onclick="runDedup()">🧩 Дедупликация</button>
+                        </div>
                         <button class="action-btn" onclick="window.location.href='/pro/onboarding'">
                             ⚙️ Настройка интересов
                         </button>
@@ -214,6 +221,27 @@
                 alert(data.status === 'queued' ? 'Индексация поставлена в очередь' : (data.error || 'Ошибка'));
             } catch (e) {
                 alert('Ошибка постановки индексации');
+            }
+        }
+
+        async function runDedup() {
+            try {
+                const threshold = parseFloat(document.getElementById('dedup-threshold').value || '0.8');
+                const limit = parseInt(document.getElementById('dedup-limit').value || '1000', 10);
+                const res = await fetch('/pro/api/dedup/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threshold, limit })
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert(`Готово: обработано ${data.result.processed}, порог ${data.result.threshold}`);
+                    loadDashboardStats();
+                } else {
+                    alert(data.error || 'Ошибка запуска дедупликации');
+                }
+            } catch (e) {
+                alert('Ошибка запуска дедупликации');
             }
         }
     </script>

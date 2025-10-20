@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from . import pro_mode_service
 from .classification_service import onboarding_service
+from .deduplication_service import deduplication_service
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +227,20 @@ def trigger_indexing():
     except Exception as e:
         logger.error(f"Ошибка постановки индексации: {e}")
         return jsonify({'error': 'Ошибка постановки задачи индексации'}), 500
+
+@pro_bp.route('/api/dedup/run', methods=['POST'])
+def run_dedup():
+    """Запустить пакетную дедупликацию с параметрами threshold и limit"""
+    try:
+        data = request.get_json(silent=True) or {}
+        threshold = float(data.get('threshold', 0.8))
+        limit = int(data.get('limit', 1000))
+        # Выполняем синхронно через asyncio.run
+        result = asyncio.run(deduplication_service.run_batch_dedup(limit=limit, threshold=threshold))
+        return jsonify({'status': 'ok', 'result': result})
+    except Exception as e:
+        logger.error(f"Ошибка запуска дедупликации: {e}")
+        return jsonify({'error': 'Ошибка запуска дедупликации'}), 500
 
 @pro_bp.route('/api/stats', methods=['GET'])
 def get_pro_stats():

@@ -147,8 +147,14 @@ class QdrantManager:
         """Подсчитать количество точек в коллекции"""
         try:
             result = self.client.count(collection_name=collection_name, exact=exact)
-            # result может быть dict или объект с полем count в зависимости от версии клиента
-            return int(getattr(result, 'count', result.get('count', 0)))
+            # В разных версиях клиента возвращается объект CountResult или dict
+            try:
+                return int(result.count)  # CountResult
+            except AttributeError:
+                if isinstance(result, dict):
+                    return int(result.get('count', 0))
+                # Попробуем доступ как к объекту с атрибутом value/count
+                return int(getattr(result, 'value', 0))
         except Exception as e:
             logger.error(f"Ошибка подсчёта точек в коллекции '{collection_name}': {e}")
             return 0
