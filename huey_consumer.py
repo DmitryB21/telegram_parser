@@ -30,7 +30,7 @@ def initialize_telegram_client():
     
     try:
         # Импорт конфигурации
-        from telegram_parser.config_utils import get_config
+        from config_utils import get_config
         config = get_config()
         
         API_ID = int(config['telegram']['api_id'])
@@ -72,7 +72,7 @@ def shutdown_telegram_client():
 
 try:
     # Импорт конфигурации Huey
-    from telegram_parser.huey_config import huey
+    from huey_config import huey
     logger.info("✅ Huey конфигурация успешно импортирована")
     
     # Инициализация Telegram клиента перед импортом задач
@@ -85,7 +85,7 @@ try:
         logger.warning("⚠️ Не удалось инициализировать Telegram клиент. Задачи могут работать некорректно.")
     
     # Импорт всех задач (это важно!)
-    from telegram_parser import tasks
+    import tasks
     
     # Устанавливаем глобальный клиент в модуле tasks
     # Теперь tasks будет использовать TelegramClientManager вместо глобального клиента

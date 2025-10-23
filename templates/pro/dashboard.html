@@ -4,8 +4,185 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pro-режим - Нейро-ассистент для аналитики новостей</title>
-    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('send_static', path='pro-style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}?v=2.0">
+    <link rel="stylesheet" href="{{ url_for('send_static', path='pro-style.css') }}?v=2.0">
+    <style>
+        /* Принудительное исправление отображения статистики */
+        .stats-grid {
+            display: grid !important;
+            grid-template-columns: 1fr !important;
+            gap: 10px !important;
+            margin-bottom: 15px !important;
+        }
+        
+        #dedup-stats-content .stats-grid {
+            display: grid !important;
+            grid-template-columns: 1fr !important;
+            gap: 10px !important;
+            margin-bottom: 15px !important;
+        }
+        
+        .monitoring-grid {
+            display: grid !important;
+            grid-template-columns: 1fr !important;
+            gap: 15px !important;
+        }
+        
+        /* Стили для кнопки сброса данных */
+        .danger-btn {
+            background-color: #dc3545 !important;
+            color: white !important;
+            border-color: #dc3545 !important;
+        }
+        
+        .danger-btn:hover {
+            background-color: #c82333 !important;
+            border-color: #bd2130 !important;
+        }
+        
+        /* Стили для управления темами */
+        .topics-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        
+        .topics-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .topics-controls .action-btn {
+            flex: 1;
+            min-width: 200px;
+            text-align: center;
+        }
+        
+        .topics-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .topic-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            background: #f9f9f9;
+        }
+        
+        .topic-info {
+            flex: 1;
+        }
+        
+        .topic-name {
+            font-weight: bold;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+        
+        .topic-description {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+        
+        .topic-stats {
+            font-size: 11px;
+            color: #888;
+        }
+        
+        .topic-actions {
+            margin-left: 10px;
+        }
+        
+        .btn-sm {
+            padding: 4px 8px;
+            font-size: 12px;
+        }
+        
+        .empty {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+            padding: 20px;
+        }
+        
+        .error {
+            text-align: center;
+            color: #dc3545;
+            padding: 20px;
+        }
+        
+        /* Модальные окна */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal-content {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            max-width: 500px;
+            width: 90%;
+        }
+        
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 15px;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        
+        /* Унификация ширины кнопок в строке с полями */
+        .action-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .action-row .action-btn {
+            min-width: 200px;
+            flex-shrink: 0;
+            margin-left: 10px;
+        }
+    </style>
 </head>
 <body>
     <div class="pro-container">
@@ -83,16 +260,72 @@
                         <button class="action-btn" onclick="triggerIndexing()">
                             ⚙️ Индексировать сейчас
                         </button>
+                        <button class="action-btn" onclick="triggerClassification()">
+                            🏷️ Классифицировать сообщения
+                        </button>
+                        <button class="action-btn" onclick="reprocessClassification()">
+                            🔄 Переклассифицировать с новым порогом
+                        </button>
+                        <button class="action-btn" onclick="runDedup()">
+                            🧩 Дедупликация
+                        </button>
                         <div class="action-row">
                             <label>Порог схожести:</label>
                             <input id="dedup-threshold" type="number" min="0" max="1" step="0.01" value="0.8" style="width:100px;">
                             <label>Лимит сообщений:</label>
                             <input id="dedup-limit" type="number" min="10" step="10" value="1000" style="width:120px;">
-                            <button class="action-btn" onclick="runDedup()">🧩 Дедупликация</button>
                         </div>
                         <button class="action-btn" onclick="window.location.href='/pro/onboarding'">
                             ⚙️ Настройка интересов
                         </button>
+                        <button class="action-btn danger-btn" onclick="showResetConfirm()">
+                            🗑️ Сброс данных
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Управление темами -->
+                <div class="topics-card">
+                    <h3>🏷️ Управление темами</h3>
+                    <div class="topics-controls">
+                        <button class="action-btn" onclick="showAddTopicModal()">
+                            ➕ Добавить тему
+                        </button>
+                        <button class="action-btn" onclick="addDefaultTopics()">
+                            📋 Добавить предустановленные темы
+                        </button>
+                    </div>
+                    <div id="topics-list" class="topics-list">
+                        <div class="loading">Загрузка тем...</div>
+                    </div>
+                </div>
+
+                <!-- Улучшенная дедупликация -->
+                <div class="action-card">
+                    <h3>🔄 Улучшенная дедупликация</h3>
+                    <div class="action-grid">
+                        <div class="action-item">
+                            <label for="threshold-input">Порог схожести:</label>
+                            <input type="number" id="threshold-input" min="0.5" max="0.95" step="0.05" value="0.75" />
+                        </div>
+                        <div class="action-item">
+                            <label for="reprocess-limit">Лимит сообщений:</label>
+                            <input type="number" id="reprocess-limit" min="100" max="5000" step="100" value="1000" />
+                        </div>
+                        <div class="action-item">
+                            <button onclick="reprocessDeduplication()" class="btn btn-primary">
+                                🔄 Переобработать дедупликацию
+                            </button>
+                        </div>
+                        <div class="action-item">
+                            <button onclick="cleanupSingleClusters()" class="btn btn-secondary">
+                                🧹 Очистить одиночные кластеры
+                            </button>
+                        </div>
+                    </div>
+                    <div id="dedup-stats" class="stats-display" style="margin-top: 15px; display: none;">
+                        <h4>📊 Статистика дедупликации</h4>
+                        <div id="dedup-stats-content"></div>
                     </div>
                 </div>
 
@@ -152,7 +385,16 @@
                     // Обновляем количество коллекций и векторов
                     document.getElementById('mon-collections-count').textContent = statsData.collections_count || 0;
                     document.getElementById('mon-vectors-count').textContent = statsData.collection_info?.vectors_count || 0;
+                    
+                    // Обновляем общую статистику
+                    document.getElementById('total-messages').textContent = statsData.total_messages || 0;
+                    document.getElementById('total-events').textContent = statsData.events_count || 0;
+                    document.getElementById('total-topics').textContent = statsData.topics_count || 0;
+                    document.getElementById('total-channels').textContent = statsData.channels_count || 0;
                 }
+                
+                // Загружаем темы
+                loadTopics();
                 
                 // Загружаем тренды
                 const trendsResponse = await fetch('/pro/api/trends?period=daily&limit=5');
@@ -167,8 +409,16 @@
                         trendItem.className = 'trend-item';
                         trendItem.innerHTML = `
                             <div class="trend-rank">${index + 1}</div>
-                            <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
-                            <div class="trend-count">${trend.mention_count}</div>
+                            <div class="trend-info">
+                                <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
+                                <div class="trend-metrics">
+                                    <span class="trend-metric">${trend.mention_count} упоминаний</span>
+                                    <span class="trend-metric">${trend.channel_count} каналов</span>
+                                    <span class="trend-growth ${trend.trend_direction}">
+                                        ${trend.trend_icon} ${trend.growth_percentage > 0 ? '+' : ''}${trend.growth_percentage}%
+                                    </span>
+                                </div>
+                            </div>
                         `;
                         trendsList.appendChild(trendItem);
                     });
@@ -212,15 +462,185 @@
 
         async function triggerIndexing() {
             try {
-                const res = await fetch('/pro/api/index', {
+                const res = await fetch('/pro/api/index/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ limit: 1000 })
+                    body: JSON.stringify({ limit: 100 })
                 });
                 const data = await res.json();
-                alert(data.status === 'queued' ? 'Индексация поставлена в очередь' : (data.error || 'Ошибка'));
+                if (data.status === 'ok') {
+                    alert(`Индексация завершена: обработано ${data.result.processed} сообщений`);
+                    loadDashboardStats(); // Обновляем статистику
+                } else {
+                    alert(data.error || 'Ошибка индексации');
+                }
             } catch (e) {
-                alert('Ошибка постановки индексации');
+                alert('Ошибка запуска индексации');
+            }
+        }
+
+        // Новые функции для улучшенной дедупликации
+        async function reprocessDeduplication() {
+            try {
+                const threshold = parseFloat(document.getElementById('threshold-input').value);
+                const limit = parseInt(document.getElementById('reprocess-limit').value);
+                
+                if (threshold < 0.5 || threshold > 0.95) {
+                    alert('Порог схожести должен быть между 0.5 и 0.95');
+                    return;
+                }
+                
+                if (limit < 100 || limit > 5000) {
+                    alert('Лимит сообщений должен быть между 100 и 5000');
+                    return;
+                }
+                
+                const res = await fetch('/pro/api/dedup/reprocess', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threshold, limit })
+                });
+                
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert(`Переобработка запущена с порогом ${threshold} и лимитом ${limit} сообщений`);
+                    // Обновляем статистику через 5 секунд
+                    setTimeout(loadDeduplicationStats, 5000);
+                } else {
+                    alert(data.error || 'Ошибка переобработки');
+                }
+            } catch (e) {
+                alert('Ошибка запуска переобработки');
+            }
+        }
+
+        async function cleanupSingleClusters() {
+            try {
+                const res = await fetch('/pro/api/dedup/cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert(`Очистка завершена: удалено ${data.result.deleted_count} одиночных кластеров`);
+                    loadDeduplicationStats(); // Обновляем статистику
+                } else {
+                    alert(data.error || 'Ошибка очистки');
+                }
+            } catch (e) {
+                alert('Ошибка запуска очистки');
+            }
+        }
+
+        async function loadDeduplicationStats() {
+            try {
+                const res = await fetch('/pro/api/dedup/stats');
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    const stats = data.stats;
+                    const statsDiv = document.getElementById('dedup-stats');
+                    const contentDiv = document.getElementById('dedup-stats-content');
+                    
+                    contentDiv.innerHTML = `
+                        <div class="stats-grid">
+                            <div class="stat-item">
+                                <span class="stat-label">Всего эмбеддингов:</span>
+                                <span class="stat-value">${stats.total_embeddings}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Всего кластеров:</span>
+                                <span class="stat-value">${stats.total_clusters}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Связей сообщений:</span>
+                                <span class="stat-value">${stats.total_links}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Средний размер кластера:</span>
+                                <span class="stat-value">${stats.avg_cluster_size}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Коэффициент дедупликации:</span>
+                                <span class="stat-value">${stats.dedup_ratio}</span>
+                            </div>
+                        </div>
+                        <div class="cluster-distribution">
+                            <h5>Распределение по размерам кластеров:</h5>
+                            ${Object.entries(stats.cluster_size_distribution)
+                                .map(([size, count]) => `<span class="size-badge">${size}: ${count}</span>`)
+                                .join(' ')}
+                        </div>
+                    `;
+                    
+                    statsDiv.style.display = 'block';
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки статистики дедупликации:', e);
+            }
+        }
+
+        // Инициализация при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            loadDashboardStats();
+            loadDeduplicationStats();
+            
+            // Обновление каждые 30 секунд
+            setInterval(loadDashboardStats, 30000);
+            setInterval(loadDeduplicationStats, 60000); // Статистика дедупликации обновляется реже
+        });
+
+        async function reprocessClassification() {
+            try {
+                const threshold = parseFloat(document.getElementById('dedup-threshold').value);
+                const limit = parseInt(document.getElementById('dedup-limit').value);
+
+                if (threshold < 0.5 || threshold > 0.95) {
+                    alert('Порог классификации должен быть между 0.5 и 0.95');
+                    return;
+                }
+
+                if (limit < 100 || limit > 5000) {
+                    alert('Лимит сообщений должен быть между 100 и 5000');
+                    return;
+                }
+
+                const res = await fetch('/pro/api/classify/reprocess', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threshold, limit })
+                });
+
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert(`Переклассификация запущена с порогом ${threshold} и лимитом ${limit} сообщений`);
+                    // Обновляем статистику через 10 секунд
+                    setTimeout(loadDashboardStats, 10000);
+                } else {
+                    alert(data.error || 'Ошибка переклассификации');
+                }
+            } catch (e) {
+                alert('Ошибка запуска переклассификации');
+            }
+        }
+
+        async function triggerClassification() {
+            try {
+                const res = await fetch('/pro/api/classify/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ limit: 500 })
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert(`Классификация завершена: обработано ${data.result.processed} сообщений`);
+                    loadDashboardStats(); // Обновляем статистику
+                } else {
+                    alert(data.error || 'Ошибка классификации');
+                }
+            } catch (e) {
+                alert('Ошибка запуска классификации');
             }
         }
 
@@ -244,6 +664,218 @@
                 alert('Ошибка запуска дедупликации');
             }
         }
+
+        // Функции для сброса данных
+        function showResetConfirm() {
+            const confirmed = confirm(
+                '⚠️ ВНИМАНИЕ! Это действие удалит ВСЕ данные:\n\n' +
+                '• Все сообщения из PostgreSQL\n' +
+                '• Все эмбеддинги из Qdrant\n' +
+                '• Все задачи из Redis\n' +
+                '• Все события и кластеры\n' +
+                '• Все темы и классификации\n\n' +
+                'Это действие НЕОБРАТИМО!\n\n' +
+                'Вы уверены, что хотите продолжить?'
+            );
+            
+            if (confirmed) {
+                const doubleConfirm = confirm(
+                    'Последний шанс! Вы действительно хотите удалить ВСЕ данные?\n\n' +
+                    'Нажмите OK только если вы абсолютно уверены!'
+                );
+                
+                if (doubleConfirm) {
+                    resetAllData();
+                }
+            }
+        }
+
+        async function resetAllData() {
+            try {
+                const res = await fetch('/pro/api/reset', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm: true })
+                });
+
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert('✅ Сброс данных завершен успешно!\n\nСистема готова к работе с чистого листа.');
+                    // Перезагружаем страницу
+                    window.location.reload();
+                } else {
+                    alert('❌ Ошибка сброса данных: ' + (data.error || 'Неизвестная ошибка'));
+                }
+            } catch (e) {
+                alert('❌ Ошибка подключения к серверу');
+            }
+        }
+
+        // Функции для управления темами
+        async function loadTopics() {
+            try {
+                const res = await fetch('/pro/api/topics');
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    displayTopics(data.topics);
+                } else {
+                    document.getElementById('topics-list').innerHTML = 
+                        '<div class="error">Ошибка загрузки тем</div>';
+                }
+            } catch (e) {
+                document.getElementById('topics-list').innerHTML = 
+                    '<div class="error">Ошибка подключения</div>';
+            }
+        }
+
+        function displayTopics(topics) {
+            const container = document.getElementById('topics-list');
+            
+            if (topics.length === 0) {
+                container.innerHTML = '<div class="empty">Темы не найдены</div>';
+                return;
+            }
+
+            const html = topics.map(topic => `
+                <div class="topic-item">
+                    <div class="topic-info">
+                        <div class="topic-name">${topic.name}</div>
+                        <div class="topic-description">${topic.description || 'Без описания'}</div>
+                        <div class="topic-stats">
+                            Сообщений: ${topic.message_count || 0} | 
+                            Создана: ${new Date(topic.created_at).toLocaleDateString()}
+                        </div>
+                    </div>
+                    <div class="topic-actions">
+                        <button class="btn btn-danger btn-sm" onclick="deleteTopic(${topic.id}, '${topic.name}')">
+                            🗑️ Удалить
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+
+            container.innerHTML = html;
+        }
+
+        function showAddTopicModal() {
+            const name = prompt('Введите название новой темы:');
+            if (!name || !name.trim()) return;
+
+            const description = prompt('Введите описание темы (необязательно):') || '';
+
+            addTopic(name.trim(), description.trim());
+        }
+
+        async function addTopic(name, description) {
+            try {
+                const res = await fetch('/pro/api/topics/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, description })
+                });
+
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert('✅ Тема успешно добавлена!');
+                    loadTopics(); // Обновляем список
+                } else {
+                    alert('❌ Ошибка добавления темы: ' + (data.error || 'Неизвестная ошибка'));
+                }
+            } catch (e) {
+                alert('❌ Ошибка подключения к серверу');
+            }
+        }
+
+        async function addDefaultTopics() {
+            const confirmed = confirm(
+                'Добавить предустановленные темы?\n\n' +
+                'Будут добавлены 20 популярных тем с эмодзи и описаниями.\n' +
+                'Существующие темы останутся без изменений.'
+            );
+
+            if (!confirmed) return;
+
+            try {
+                const res = await fetch('/pro/api/topics/default', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    const result = data.result;
+                    alert(
+                        `✅ Предустановленные темы добавлены!\n\n` +
+                        `Добавлено: ${result.added_count} тем\n` +
+                        `Пропущено: ${result.skipped_count} тем (уже существуют)`
+                    );
+                    loadTopics(); // Обновляем список
+                } else {
+                    alert('❌ Ошибка добавления тем: ' + (data.error || 'Неизвестная ошибка'));
+                }
+            } catch (e) {
+                alert('❌ Ошибка подключения к серверу');
+            }
+        }
+
+        async function deleteTopic(topicId, topicName) {
+            const confirmed = confirm(
+                `Удалить тему "${topicName}"?\n\n` +
+                'Это действие также удалит все связи этой темы с сообщениями.\n' +
+                'Действие необратимо!'
+            );
+
+            if (!confirmed) return;
+
+            try {
+                const res = await fetch(`/pro/api/topics/${topicId}`, {
+                    method: 'DELETE'
+                });
+
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    alert('✅ Тема успешно удалена!');
+                    loadTopics(); // Обновляем список
+                } else {
+                    alert('❌ Ошибка удаления темы: ' + (data.error || 'Неизвестная ошибка'));
+                }
+            } catch (e) {
+                alert('❌ Ошибка подключения к серверу');
+            }
+        }
     </script>
+
+    <!-- Модальные окна -->
+    <div id="reset-modal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <h3>⚠️ Подтверждение сброса данных</h3>
+            <p>Вы действительно хотите удалить ВСЕ данные?</p>
+            <div class="modal-actions">
+                <button class="btn btn-danger" onclick="confirmReset()">Да, удалить все</button>
+                <button class="btn btn-secondary" onclick="closeModal('reset-modal')">Отмена</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="add-topic-modal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <h3>➕ Добавить новую тему</h3>
+            <form id="add-topic-form">
+                <div class="form-group">
+                    <label for="topic-name">Название темы:</label>
+                    <input type="text" id="topic-name" required>
+                </div>
+                <div class="form-group">
+                    <label for="topic-description">Описание (необязательно):</label>
+                    <textarea id="topic-description" rows="3"></textarea>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" class="btn btn-primary">Добавить</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('add-topic-modal')">Отмена</button>
+                </div>
+            </form>
+        </div>
+    </div>
 </body>
 </html>

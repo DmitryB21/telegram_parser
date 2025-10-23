@@ -1,7 +1,7 @@
 # huey_worker.py
 import sys
 from huey.consumer import Consumer
-from .huey_config import huey
+from huey_config import huey
 
 def main():
     """

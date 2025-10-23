@@ -6,8 +6,8 @@ import asyncio
 import logging
 from typing import List, Dict, Any, Optional
 import asyncpg
-from telegram_parser.config_utils import get_config
-from .embedding_service import embedding_service
+from config_utils import get_config
+from pro_mode.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ class ClassificationService:
     """Сервис для классификации сообщений по темам"""
     
     def __init__(self):
-        self.confidence_threshold = 0.3  # Минимальная уверенность для присвоения темы
+        self.confidence_threshold = 0.75  # Минимальная уверенность для присвоения темы (оптимизирован для sbert_large_nlu_ru)
     
     async def classify_message(self, message_id: int, text: str) -> List[Dict[str, Any]]:
         """Классифицировать сообщение по темам"""
@@ -116,6 +116,36 @@ class ClassificationService:
             logger.error(f"Ошибка сохранения классификаций: {e}")
             raise
 
+    async def classify_recent_messages(self, limit: int = 500) -> Dict[str, Any]:
+        """Классифицировать последние N сообщений с текстом"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            rows = await conn.fetch(
+                """
+                SELECT id, text_content
+                FROM messages
+                WHERE text_content IS NOT NULL AND length(text_content) > 0
+                ORDER BY published_at DESC
+                LIMIT $1
+                """,
+                limit
+            )
+            await conn.close()
+
+            processed = 0
+            for row in rows:
+                try:
+                    await self.classify_message(row['id'], row['text_content'])
+                    processed += 1
+                except Exception as e:
+                    logger.warning(f"Классификация сообщения {row['id']} пропущена: {e}")
+                    continue
+            return { 'processed': processed, 'limit': limit }
+        except Exception as e:
+            logger.error(f"Ошибка пакетной классификации: {e}")
+            raise
+
 class OnboardingService:
     """Сервис для онбординга пользователей"""
     
@@ -184,15 +214,15 @@ class OnboardingService:
             # Находим каналы, которые часто публикуют контент по выбранным темам
             query = """
                 SELECT c.id, c.name, c.description, c.username,
-                       COUNT(DISTINCT m.message_id) as message_count,
+                       COUNT(DISTINCT m.id) as message_count,
                        AVG(mt.score) as avg_topic_score
                 FROM channels c
                 JOIN messages m ON c.id = m.channel_id
-                JOIN message_topics mt ON m.message_id = mt.message_id
-                WHERE mt.topic_id = ANY($1)
-                  AND c.id NOT IN (SELECT unnest($2)) -- исключаем уже выбранные каналы
+                JOIN message_topics mt ON m.id = mt.message_id
+                WHERE mt.topic_id = ANY($1::integer[])
+                  AND (CASE WHEN cardinality($2::bigint[]) > 0 THEN c.id NOT IN (SELECT unnest($2::bigint[])) ELSE TRUE END)
                 GROUP BY c.id, c.name, c.description, c.username
-                HAVING COUNT(DISTINCT m.message_id) >= 5
+                HAVING COUNT(DISTINCT m.id) >= 5
                 ORDER BY avg_topic_score DESC, message_count DESC
                 LIMIT $3
             """

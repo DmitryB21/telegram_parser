@@ -2,7 +2,7 @@
 import os
 import configparser
 from huey import RedisHuey
-from .config_utils import get_config 
+from config_utils import get_config 
 
 config = get_config()
 

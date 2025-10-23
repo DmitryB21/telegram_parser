@@ -2,7 +2,7 @@
 from typing import List, Dict, Any
 from pyrogram.raw import functions
 from pyrogram.raw.types import Channel
-from .telegram_client_manager import TelegramClientManager
+from parser_app.telegram_client_manager import TelegramClientManager
 import logging
 
 

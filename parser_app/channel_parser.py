@@ -7,7 +7,7 @@ from pyrogram.enums import ChatType
 from pyrogram.types import Chat, Message
 from pyrogram.raw import functions
 
-from .telegram_client_manager import TelegramClientManager
+from parser_app.telegram_client_manager import TelegramClientManager
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,13 @@ class ChannelParser:
                 pass
 
         # 2. По ID через диалоги и get_chat
-        cid = int(channel_identifier) if isinstance(channel_identifier, (int, str)) else None
+        cid = None
+        try:
+            if isinstance(channel_identifier, (int, str)) and str(channel_identifier).isdigit():
+                cid = int(channel_identifier)
+        except (ValueError, TypeError):
+            pass
+            
         if cid is not None:
             # Поиск в диалогах
             dialogs = await self.load_user_dialogs()

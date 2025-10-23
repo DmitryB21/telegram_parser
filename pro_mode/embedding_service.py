@@ -10,7 +10,7 @@ import openai
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
 import numpy as np
-from telegram_parser.config_utils import get_config
+from config_utils import get_config
 
 logger = logging.getLogger(__name__)
 
@@ -29,26 +29,71 @@ class EmbeddingProvider:
         raise NotImplementedError
 
 class LocalEmbeddingProvider(EmbeddingProvider):
-    """Локальный провайдер эмбеддингов (заглушка)"""
+    """Локальный провайдер эмбеддингов на основе sentence-transformers"""
     
-    def __init__(self, model_name: str = 'local-sentence-transformers'):
+    def __init__(self, model_name: str = 'sberbank-ai/sbert_large_nlu_ru'):
         super().__init__(model_name)
-        self.dimension = 384  # Стандартная размерность для sentence-transformers
+        self.dimension = 1024  # Размерность для sbert_large_nlu_ru
+        self._model = None
+        self._model_lock = None
+    
+    def _get_model(self):
+        """Ленивая загрузка модели"""
+        if self._model is None:
+            try:
+                from sentence_transformers import SentenceTransformer
+                import threading
+                
+                logger.info(f"Загружаем модель {self.model_name}...")
+                self._model = SentenceTransformer(self.model_name)
+                self._model_lock = threading.Lock()
+                logger.info(f"Модель {self.model_name} загружена успешно")
+            except Exception as e:
+                logger.error(f"Ошибка загрузки модели {self.model_name}: {e}")
+                # Fallback на заглушку
+                self._model = "fallback"
+                self._model_lock = threading.Lock()
+        
+        return self._model
     
     async def get_embedding(self, text: str) -> List[float]:
-        """Получить эмбеддинг для текста (заглушка)"""
-        # Простая заглушка - возвращаем детерминированный вектор на основе хеша текста
+        """Получить эмбеддинг для текста через sentence-transformers"""
+        model = self._get_model()
+        
+        if model == "fallback":
+            # Fallback на простую заглушку
+            return await self._fallback_embedding(text)
+        
+        try:
+            # Используем синхронную модель в асинхронном контексте
+            import asyncio
+            import concurrent.futures
+            
+            def encode_sync():
+                with self._model_lock:
+                    return model.encode([text])[0].tolist()
+            
+            # Выполняем в отдельном потоке
+            loop = asyncio.get_event_loop()
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                embedding = await loop.run_in_executor(executor, encode_sync)
+            
+            return embedding
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения эмбеддинга: {e}")
+            return await self._fallback_embedding(text)
+    
+    async def _fallback_embedding(self, text: str) -> List[float]:
+        """Fallback заглушка для случаев ошибок"""
         import hashlib
         import random
         
-        # Создаем детерминированный seed на основе текста
+        # Простая заглушка
         text_hash = int(hashlib.md5(text.encode()).hexdigest()[:8], 16)
         random.seed(text_hash)
         
-        # Генерируем вектор
         vector = [random.random() for _ in range(self.dimension)]
-        
-        # Нормализуем вектор
         norm = sum(x*x for x in vector) ** 0.5
         return [x/norm for x in vector]
     
@@ -213,6 +258,18 @@ class QdrantManager:
         except Exception as e:
             logger.error(f"Ошибка получения информации о коллекции: {e}")
             return {"points_count": 0, "vectors_count": 0}
+
+    async def delete_collection(self, collection_name: str):
+        """Удалить коллекцию в Qdrant"""
+        try:
+            if self.client.collection_exists(collection_name=collection_name):
+                self.client.delete_collection(collection_name=collection_name)
+                logger.info(f"Коллекция {collection_name} удалена")
+            else:
+                logger.info(f"Коллекция {collection_name} не существует")
+        except Exception as e:
+            logger.error(f"Ошибка удаления коллекции {collection_name}: {e}")
+            raise
 
 class EmbeddingService:
     """Сервис для работы с эмбеддингами"""

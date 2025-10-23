@@ -9,20 +9,20 @@ from typing import List, Dict, Any, Optional
 
 from redis import Redis
 
-from .huey_config import huey
-from .config_utils import get_config 
-from .parser_app.channel_parser import ChannelParser
-from .parser_app.message_processor import MessageProcessor
-from .parser_app.data_writer import PostgresWriter
-from .parser_app.telegram_client_manager import TelegramClientManager
-from .parser_app.channel_provider import (
+from huey_config import huey
+from config_utils import get_config 
+from parser_app.channel_parser import ChannelParser
+from parser_app.message_processor import MessageProcessor
+from parser_app.data_writer import PostgresWriter
+from parser_app.telegram_client_manager import TelegramClientManager
+from parser_app.channel_provider import (
     load_channels_from_file, 
     extract_channel_identifier, 
     validate_channel_data
 )
 
 # Импорт задач Pro-режима для регистрации в Huey
-from .pro_mode.tasks_pro import index_messages_batch, index_new_messages_worker
+from pro_mode.tasks_pro import index_messages_batch, index_new_messages_worker
 
 # Настройка детального логирования
 logging.basicConfig(

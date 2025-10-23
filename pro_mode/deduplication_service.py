@@ -9,8 +9,8 @@ from typing import List, Dict, Any, Optional, Tuple
 import json
 from datetime import datetime, timedelta
 import asyncpg
-from telegram_parser.config_utils import get_config
-from .embedding_service import embedding_service
+from config_utils import get_config
+from pro_mode.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +18,9 @@ class DeduplicationService:
     """Сервис для дедупликации и создания событий"""
     
     def __init__(self):
-        self.similarity_threshold = 0.85  # Порог схожести для объединения в кластер
+        self.similarity_threshold = 0.75  # Порог схожести для объединения в кластер (снижен для лучшей дедупликации)
         self.max_cluster_age_days = 7  # Максимальный возраст кластера для добавления новых сообщений
+        self.min_cluster_size = 2  # Минимальный размер кластера для сохранения
     
     async def process_new_message(self, message_id: int, text: str, channel_id: int, 
                                 published_at: datetime) -> Optional[str]:
@@ -45,7 +46,7 @@ class DeduplicationService:
             
             # Ищем похожие сообщения в недавних кластерах
             similar_messages = await self._find_similar_messages(
-                embedding, published_at, limit=5
+                embedding, published_at, limit=10  # Увеличили лимит для лучшего поиска
             )
             
             if similar_messages and similar_messages[0]['score'] >= self.similarity_threshold:
@@ -137,6 +138,26 @@ class DeduplicationService:
                 VALUES ($1, $2, $3, $4)
                 ON CONFLICT (cluster_id, message_id) DO NOTHING
             """, cluster_id, message_id, 1.0, True)
+
+            # Устанавливаем primary_topic_id кластера по топ-метке сообщения (если есть)
+            try:
+                primary_topic_id = await conn.fetchval(
+                    """
+                    SELECT topic_id
+                    FROM message_topics
+                    WHERE message_id = $1
+                    ORDER BY score DESC
+                    LIMIT 1
+                    """,
+                    message_id
+                )
+                if primary_topic_id is not None:
+                    await conn.execute(
+                        "UPDATE dedup_clusters SET primary_topic_id = $1, updated_at = NOW() WHERE cluster_id = $2",
+                        int(primary_topic_id), cluster_id
+                    )
+            except Exception:
+                pass
             
             # Сохраняем эмбеддинг в Qdrant с метаданными кластера
             embedding = await embedding_service.provider.get_embedding(text)
@@ -157,12 +178,60 @@ class DeduplicationService:
         except Exception as e:
             logger.error(f"Ошибка создания кластера: {e}")
             raise
+
+    async def backfill_primary_topics(self) -> int:
+        """Проставить primary_topic_id для кластеров, где он отсутствует"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            updated = await conn.execute(
+                """
+                WITH ranked_topics AS (
+                    SELECT dc.cluster_id,
+                           mt.topic_id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY dc.cluster_id
+                               ORDER BY MAX(mt.score) DESC
+                           ) AS rn
+                    FROM dedup_clusters dc
+                    JOIN cluster_messages cm ON cm.cluster_id = dc.cluster_id
+                    JOIN message_topics mt ON mt.message_id = cm.message_id
+                    WHERE dc.primary_topic_id IS NULL
+                    GROUP BY dc.cluster_id, mt.topic_id
+                )
+                UPDATE dedup_clusters dc
+                SET primary_topic_id = rt.topic_id,
+                    updated_at = NOW()
+                FROM ranked_topics rt
+                WHERE dc.cluster_id = rt.cluster_id AND rt.rn = 1
+                """
+            )
+            await conn.close()
+            # asyncpg returns e.g. 'UPDATE 42'
+            try:
+                return int(str(updated).split(' ')[-1])
+            except Exception:
+                return 0
+        except Exception as e:
+            logger.error(f"Ошибка бэкфилла primary_topic_id: {e}")
+            return 0
     
     async def _add_message_to_cluster(self, message_id: int, cluster_id: str, similarity_score: float):
         """Добавить сообщение к существующему кластеру"""
         try:
             config = get_config()
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Проверяем, существует ли кластер в PostgreSQL
+            cluster_exists = await conn.fetchval(
+                "SELECT 1 FROM dedup_clusters WHERE cluster_id = $1 LIMIT 1",
+                cluster_id
+            )
+            
+            if not cluster_exists:
+                logger.warning(f"Кластер {cluster_id} не найден в PostgreSQL, пропускаем добавление сообщения {message_id}")
+                await conn.close()
+                return
             
             # Добавляем сообщение в кластер
             insert_result = await conn.execute("""
@@ -211,17 +280,32 @@ class DeduplicationService:
                 if 'date_from' in filters:
                     param_count += 1
                     where_clauses.append(f"created_at >= ${param_count}")
-                    params.append(filters['date_from'])
+                    # Преобразуем строку в datetime если необходимо
+                    date_from = filters['date_from']
+                    if isinstance(date_from, str):
+                        from datetime import datetime
+                        date_from = datetime.fromisoformat(date_from.replace('Z', '+00:00'))
+                    params.append(date_from)
                 
                 if 'date_to' in filters:
                     param_count += 1
                     where_clauses.append(f"created_at <= ${param_count}")
-                    params.append(filters['date_to'])
+                    # Преобразуем строку в datetime если необходимо
+                    date_to = filters['date_to']
+                    if isinstance(date_to, str):
+                        from datetime import datetime
+                        date_to = datetime.fromisoformat(date_to.replace('Z', '+00:00'))
+                    params.append(date_to)
                 
                 if 'topic_id' in filters:
                     param_count += 1
-                    where_clauses.append(f"primary_topic_id = ${param_count}")
-                    params.append(filters['topic_id'])
+                    # Убеждаемся, что topic_id - это целое число, не список
+                    topic_id = filters['topic_id']
+                    if isinstance(topic_id, list):
+                        topic_id = topic_id[0] if topic_id else None
+                    if topic_id is not None:
+                        where_clauses.append(f"primary_topic_id = ${param_count}")
+                        params.append(int(topic_id))
             
             where_sql = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
             
@@ -371,6 +455,113 @@ class DeduplicationService:
         except Exception as e:
             logger.error(f"Ошибка получения деталей кластера: {e}")
             raise
+
+    async def cleanup_single_clusters(self) -> int:
+        """Удаляет кластеры с одним сообщением для улучшения качества дедупликации"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Находим кластеры с одним сообщением
+            single_clusters = await conn.fetch("""
+                SELECT dc.cluster_id 
+                FROM dedup_clusters dc
+                LEFT JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                GROUP BY dc.cluster_id
+                HAVING COUNT(cm.message_id) = 1
+            """)
+            
+            deleted_count = 0
+            for cluster_row in single_clusters:
+                cluster_id = cluster_row['cluster_id']
+                
+                # Удаляем связи сообщений с кластером
+                await conn.execute(
+                    "DELETE FROM cluster_messages WHERE cluster_id = $1",
+                    cluster_id
+                )
+                
+                # Удаляем сам кластер
+                await conn.execute(
+                    "DELETE FROM dedup_clusters WHERE cluster_id = $1",
+                    cluster_id
+                )
+                
+                deleted_count += 1
+            
+            await conn.close()
+            logger.info(f"Удалено {deleted_count} одиночных кластеров")
+            return deleted_count
+            
+        except Exception as e:
+            logger.error(f"Ошибка очистки одиночных кластеров: {e}")
+            return 0
+
+    async def reprocess_all_messages(self, threshold: float = 0.75, limit: int = 1000) -> Dict[str, int]:
+        """Переобработать все сообщения с новыми параметрами дедупликации"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Очищаем существующие кластеры
+            await conn.execute("DELETE FROM cluster_messages")
+            await conn.execute("DELETE FROM dedup_clusters")
+            
+            # Очищаем Qdrant коллекцию
+            try:
+                await embedding_service.qdrant.delete_collection("telegram_messages")
+                await embedding_service.qdrant.create_collection(1024)  # 1024 - размер вектора sbert_large_nlu_ru
+                logger.info("Qdrant коллекция очищена и пересоздана")
+            except Exception as e:
+                logger.warning(f"Не удалось очистить Qdrant коллекцию: {e}")
+            
+            # Получаем все проиндексированные сообщения
+            messages = await conn.fetch("""
+                SELECT m.id, m.text_content, m.channel_id, m.published_at
+                FROM messages m
+                JOIN embeddings e ON m.id = e.message_id
+                WHERE m.text_content IS NOT NULL AND LENGTH(m.text_content) > 10
+                ORDER BY m.published_at ASC
+                LIMIT $1
+            """, limit)
+            
+            await conn.close()
+            
+            # Устанавливаем новый порог
+            self.similarity_threshold = threshold
+            
+            processed_count = 0
+            clustered_count = 0
+            
+            for message_row in messages:
+                cluster_id = await self.process_new_message(
+                    message_row['id'],
+                    message_row['text_content'],
+                    message_row['channel_id'],
+                    message_row['published_at']
+                )
+                
+                processed_count += 1
+                if cluster_id:
+                    clustered_count += 1
+                
+                if processed_count % 50 == 0:
+                    logger.info(f"Обработано {processed_count}/{len(messages)} сообщений")
+            
+            # Очищаем одиночные кластеры
+            deleted_singles = await self.cleanup_single_clusters()
+            
+            logger.info(f"Переобработка завершена: {processed_count} сообщений, {clustered_count} кластеризовано, {deleted_singles} одиночных кластеров удалено")
+            
+            return {
+                'processed': processed_count,
+                'clustered': clustered_count,
+                'deleted_singles': deleted_singles
+            }
+            
+        except Exception as e:
+            logger.error(f"Ошибка переобработки сообщений: {e}")
+            return {'processed': 0, 'clustered': 0, 'deleted_singles': 0}
 
 # Глобальный экземпляр сервиса
 deduplication_service = DeduplicationService()

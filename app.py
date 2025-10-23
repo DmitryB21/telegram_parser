@@ -12,18 +12,18 @@ load_dotenv()
 from flask import Flask, request, jsonify, render_template, send_from_directory
 from redis import Redis
 from functools import wraps
-from .config_utils import get_config
+from config_utils import get_config
 
 # Импорт задач - убираем импорт TASK_STATUS, так как теперь используем Redis
-from .tasks import (
+from tasks import (
     orchestrate_parsing_from_file, 
     orchestrate_adhoc_parsing
 )
-from .parser_app.telegram_client_manager import TelegramClientManager
-from .parser_app.channel_searcher import ChannelSearcher
+from parser_app.telegram_client_manager import TelegramClientManager
+from parser_app.channel_searcher import ChannelSearcher
 
 # Импорт Pro-режима
-from .pro_mode.api import pro_bp
+from pro_mode.api import pro_bp
 
 
 app = Flask(__name__)

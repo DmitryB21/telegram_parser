@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📈 Анализ трендов - Pro режим</title>
+    <link rel="stylesheet" href="/static/style.css?v=2.0">
+    <link rel="stylesheet" href="/static/pro-style.css?v=2.0">
+    <style>
+        .trends-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .period-selector {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            justify-content: center;
+        }
+        
+        .period-btn {
+            padding: 8px 16px;
+            border: 2px solid #007bff;
+            background: white;
+            color: #007bff;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .period-btn.active {
+            background: #007bff;
+            color: white;
+        }
+        
+        .period-btn:hover {
+            background: #0056b3;
+            color: white;
+        }
+        
+        .analytics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .analytics-card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        
+        .analytics-card h3 {
+            margin: 0 0 10px 0;
+            color: #333;
+            font-size: 14px;
+            text-transform: uppercase;
+        }
+        
+        .analytics-card .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+            margin-bottom: 5px;
+        }
+        
+        .analytics-card .subtitle {
+            color: #666;
+            font-size: 12px;
+        }
+        
+        .trends-section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .trend-item {
+            display: flex;
+            align-items: center;
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+            transition: background-color 0.3s;
+        }
+        
+        .trend-item:hover {
+            background-color: #f8f9fa;
+        }
+        
+        .trend-item:last-child {
+            border-bottom: none;
+        }
+        
+        .trend-rank {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #007bff;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            margin-right: 15px;
+        }
+        
+        .trend-rank.top-3 {
+            background: linear-gradient(45deg, #ffd700, #ffed4e);
+            color: #333;
+        }
+        
+        .trend-info {
+            flex: 1;
+        }
+        
+        .trend-name {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .trend-description {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        .trend-metrics {
+            display: flex;
+            gap: 15px;
+            font-size: 12px;
+        }
+        
+        .trend-metric {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .trend-metric .icon {
+            font-size: 14px;
+        }
+        
+        .trend-growth {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-weight: bold;
+        }
+        
+        .trend-growth.positive {
+            color: #28a745;
+        }
+        
+        .trend-growth.negative {
+            color: #dc3545;
+        }
+        
+        .trend-growth.stable {
+            color: #6c757d;
+        }
+        
+        .trend-actions {
+            display: flex;
+            gap: 10px;
+        }
+        
+        .trend-btn {
+            padding: 6px 12px;
+            border: 1px solid #007bff;
+            background: white;
+            color: #007bff;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s;
+        }
+        
+        .trend-btn:hover {
+            background: #007bff;
+            color: white;
+        }
+        
+        .connections-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+        
+        .connections-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        
+        .connections-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #666;
+        }
+        
+        .connection-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .connection-item:last-child {
+            border-bottom: none;
+        }
+        
+        .connection-strength {
+            width: 60px;
+            text-align: center;
+            font-weight: bold;
+            color: #007bff;
+        }
+        
+        .connection-name {
+            flex: 1;
+            margin-left: 10px;
+        }
+        
+        .connection-metrics {
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <div class="trends-container">
+        <nav class="pro-nav">
+            <div class="nav-brand">
+                <h2>🚀 Pro режим</h2>
+            </div>
+            <div class="nav-links">
+                <a href="/pro/" class="nav-link">📊 Дашборд</a>
+                <a href="/pro/feed" class="nav-link">📰 Лента</a>
+                <a href="/pro/search" class="nav-link">🔍 Поиск</a>
+                <a href="/pro/trends" class="nav-link active">📈 Тренды</a>
+                <a href="/pro/onboarding" class="nav-link">⚙️ Настройки</a>
+                <a href="/" class="nav-link back-link">← Назад к основному</a>
+            </div>
+        </nav>
+
+        <div class="period-selector">
+            <button class="period-btn active" data-period="daily">📅 За день</button>
+            <button class="period-btn" data-period="weekly">📆 За неделю</button>
+            <button class="period-btn" data-period="monthly">📊 За месяц</button>
+        </div>
+
+        <div class="analytics-grid" id="analytics-grid">
+            <div class="loading">Загрузка аналитики...</div>
+        </div>
+
+        <div class="trends-section">
+            <h3>🔥 Топ тренды</h3>
+            <div id="trends-list">
+                <div class="loading">Загрузка трендов...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно для связей тем -->
+    <div class="connections-modal" id="connections-modal">
+        <div class="connections-content">
+            <div class="connections-header">
+                <h3 id="connections-title">Связи темы</h3>
+                <button class="close-btn" onclick="closeConnectionsModal()">&times;</button>
+            </div>
+            <div id="connections-list">
+                <div class="loading">Загрузка связей...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentPeriod = 'daily';
+        let currentTopicId = null;
+
+        // Инициализация
+        document.addEventListener('DOMContentLoaded', function() {
+            loadTrendsData();
+            setupPeriodSelector();
+        });
+
+        // Настройка селектора периода
+        function setupPeriodSelector() {
+            const periodBtns = document.querySelectorAll('.period-btn');
+            periodBtns.forEach(btn => {
+                btn.addEventListener('click', function() {
+                    // Убираем активный класс со всех кнопок
+                    periodBtns.forEach(b => b.classList.remove('active'));
+                    // Добавляем активный класс к текущей кнопке
+                    this.classList.add('active');
+                    // Обновляем период
+                    currentPeriod = this.dataset.period;
+                    // Загружаем данные
+                    loadTrendsData();
+                });
+            });
+        }
+
+        // Загрузка данных трендов
+        async function loadTrendsData() {
+            try {
+                await Promise.all([
+                    loadAnalytics(),
+                    loadTrends()
+                ]);
+            } catch (error) {
+                console.error('Ошибка загрузки данных трендов:', error);
+            }
+        }
+
+        // Загрузка аналитики
+        async function loadAnalytics() {
+            try {
+                const response = await fetch(`/pro/api/trends/analytics?period=${currentPeriod}`);
+                const data = await response.json();
+
+                if (data.analytics) {
+                    const analytics = data.analytics;
+                    const analyticsGrid = document.getElementById('analytics-grid');
+                    
+                    analyticsGrid.innerHTML = `
+                        <div class="analytics-card">
+                            <h3>Активные темы</h3>
+                            <div class="value">${analytics.total_active_topics}</div>
+                            <div class="subtitle">за ${getPeriodText(currentPeriod)}</div>
+                        </div>
+                        <div class="analytics-card">
+                            <h3>Всего упоминаний</h3>
+                            <div class="value">${analytics.total_mentions}</div>
+                            <div class="subtitle">сообщений</div>
+                        </div>
+                        <div class="analytics-card">
+                            <h3>Средний score</h3>
+                            <div class="value">${analytics.avg_quality_score.toFixed(2)}</div>
+                            <div class="subtitle">качество классификации</div>
+                        </div>
+                        <div class="analytics-card">
+                            <h3>Активные каналы</h3>
+                            <div class="value">${analytics.total_active_channels}</div>
+                            <div class="subtitle">источников</div>
+                        </div>
+                        <div class="analytics-card">
+                            <h3>Просмотры</h3>
+                            <div class="value">${formatNumber(analytics.total_views)}</div>
+                            <div class="subtitle">общий охват</div>
+                        </div>
+                        <div class="analytics-card">
+                            <h3>Пересылки</h3>
+                            <div class="value">${formatNumber(analytics.total_forwards)}</div>
+                            <div class="subtitle">вирусность</div>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки аналитики:', error);
+                document.getElementById('analytics-grid').innerHTML = '<div class="error">Ошибка загрузки аналитики</div>';
+            }
+        }
+
+        // Загрузка трендов
+        async function loadTrends() {
+            try {
+                const response = await fetch(`/pro/api/trends?period=${currentPeriod}&limit=20`);
+                const data = await response.json();
+
+                if (data.trends) {
+                    const trendsList = document.getElementById('trends-list');
+                    trendsList.innerHTML = '';
+
+                    data.trends.forEach((trend, index) => {
+                        const trendItem = document.createElement('div');
+                        trendItem.className = 'trend-item';
+                        
+                        const rankClass = index < 3 ? 'top-3' : '';
+                        
+                        trendItem.innerHTML = `
+                            <div class="trend-rank ${rankClass}">${index + 1}</div>
+                            <div class="trend-info">
+                                <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
+                                <div class="trend-description">${trend.description || ''}</div>
+                                <div class="trend-metrics">
+                                    <div class="trend-metric">
+                                        <span class="icon">💬</span>
+                                        <span>${trend.mention_count} упоминаний</span>
+                                    </div>
+                                    <div class="trend-metric">
+                                        <span class="icon">📺</span>
+                                        <span>${trend.channel_count} каналов</span>
+                                    </div>
+                                    <div class="trend-metric">
+                                        <span class="icon">👁️</span>
+                                        <span>${formatNumber(trend.total_views)} просмотров</span>
+                                    </div>
+                                    <div class="trend-metric">
+                                        <span class="icon">📊</span>
+                                        <span>Score: ${trend.avg_score.toFixed(2)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="trend-growth ${trend.trend_direction}">
+                                <span class="icon">${trend.trend_icon}</span>
+                                <span>${trend.growth_percentage > 0 ? '+' : ''}${trend.growth_percentage}%</span>
+                            </div>
+                            <div class="trend-actions">
+                                <button class="trend-btn" onclick="showTopicConnections(${trend.topic_id}, '${trend.name}')">
+                                    🔗 Связи
+                                </button>
+                                <button class="trend-btn" onclick="showTopicChannels(${trend.topic_id}, '${trend.name}')">
+                                    📺 Каналы
+                                </button>
+                            </div>
+                        `;
+                        
+                        trendsList.appendChild(trendItem);
+                    });
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки трендов:', error);
+                document.getElementById('trends-list').innerHTML = '<div class="error">Ошибка загрузки трендов</div>';
+            }
+        }
+
+        // Показать связи темы
+        async function showTopicConnections(topicId, topicName) {
+            currentTopicId = topicId;
+            const modal = document.getElementById('connections-modal');
+            const title = document.getElementById('connections-title');
+            const list = document.getElementById('connections-list');
+            
+            title.textContent = `Связи темы "${topicName}"`;
+            modal.style.display = 'block';
+            list.innerHTML = '<div class="loading">Загрузка связей...</div>';
+            
+            try {
+                const response = await fetch(`/pro/api/trends/connections/${topicId}?limit=20`);
+                const data = await response.json();
+                
+                if (data.connections) {
+                    list.innerHTML = '';
+                    
+                    if (data.connections.length === 0) {
+                        list.innerHTML = '<div class="error">Связи не найдены</div>';
+                        return;
+                    }
+                    
+                    data.connections.forEach(connection => {
+                        const connectionItem = document.createElement('div');
+                        connectionItem.className = 'connection-item';
+                        connectionItem.innerHTML = `
+                            <div class="connection-strength">${connection.connection_strength}%</div>
+                            <div class="connection-name">
+                                <div style="color: ${connection.color}; font-weight: bold;">${connection.name}</div>
+                                <div class="connection-metrics">
+                                    ${connection.co_mention_count} совместных упоминаний • 
+                                    Score: ${connection.avg_score.toFixed(2)}
+                                </div>
+                            </div>
+                        `;
+                        list.appendChild(connectionItem);
+                    });
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки связей:', error);
+                list.innerHTML = '<div class="error">Ошибка загрузки связей</div>';
+            }
+        }
+
+        // Показать каналы темы
+        async function showTopicChannels(topicId, topicName) {
+            currentTopicId = topicId;
+            const modal = document.getElementById('connections-modal');
+            const title = document.getElementById('connections-title');
+            const list = document.getElementById('connections-list');
+            
+            title.textContent = `Каналы темы "${topicName}"`;
+            modal.style.display = 'block';
+            list.innerHTML = '<div class="loading">Загрузка каналов...</div>';
+            
+            try {
+                const response = await fetch(`/pro/api/trends/channels/${topicId}?period=${currentPeriod}&limit=20`);
+                const data = await response.json();
+                
+                if (data.channels) {
+                    list.innerHTML = '';
+                    
+                    if (data.channels.length === 0) {
+                        list.innerHTML = '<div class="error">Каналы не найдены</div>';
+                        return;
+                    }
+                    
+                    data.channels.forEach(channel => {
+                        const channelItem = document.createElement('div');
+                        channelItem.className = 'connection-item';
+                        channelItem.innerHTML = `
+                            <div class="connection-strength">${channel.topic_activity_score}</div>
+                            <div class="connection-name">
+                                <div style="font-weight: bold;">${channel.name}</div>
+                                <div class="connection-metrics">
+                                    @${channel.username} • 
+                                    ${channel.topic_messages} сообщений по теме • 
+                                    ${formatNumber(channel.total_views)} просмотров
+                                </div>
+                            </div>
+                        `;
+                        list.appendChild(channelItem);
+                    });
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки каналов:', error);
+                list.innerHTML = '<div class="error">Ошибка загрузки каналов</div>';
+            }
+        }
+
+        // Закрыть модальное окно
+        function closeConnectionsModal() {
+            document.getElementById('connections-modal').style.display = 'none';
+        }
+
+        // Закрыть модальное окно по клику вне его
+        document.getElementById('connections-modal').addEventListener('click', function(e) {
+            if (e.target === this) {
+                closeConnectionsModal();
+            }
+        });
+
+        // Вспомогательные функции
+        function getPeriodText(period) {
+            switch(period) {
+                case 'daily': return 'день';
+                case 'weekly': return 'неделю';
+                case 'monthly': return 'месяц';
+                default: return 'период';
+            }
+        }
+
+        function formatNumber(num) {
+            if (num === null || num === undefined || isNaN(num)) {
+                return '0';
+            }
+            if (num >= 1000000) {
+                return (num / 1000000).toFixed(1) + 'M';
+            } else if (num >= 1000) {
+                return (num / 1000).toFixed(1) + 'K';
+            }
+            return num.toString();
+        }
+    </script>
+</body>
+</html>
