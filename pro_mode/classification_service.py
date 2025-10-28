@@ -15,7 +15,7 @@ class ClassificationService:
     """Сервис для классификации сообщений по темам"""
     
     def __init__(self):
-        self.confidence_threshold = 0.75  # Минимальная уверенность для присвоения темы (оптимизирован для sbert_large_nlu_ru)
+        self.confidence_threshold = 0.5  # Минимальная уверенность для присвоения темы (понижен для лучшего покрытия)
     
     async def classify_message(self, message_id: int, text: str) -> List[Dict[str, Any]]:
         """Классифицировать сообщение по темам"""
@@ -116,34 +116,133 @@ class ClassificationService:
             logger.error(f"Ошибка сохранения классификаций: {e}")
             raise
 
-    async def classify_recent_messages(self, limit: int = 500) -> Dict[str, Any]:
+    async def classify_recent_messages(self, limit: int = 500, threshold: float = None, 
+                                     topic_ids: List[int] = None, 
+                                     channel_ids: List[int] = None) -> Dict[str, Any]:
         """Классифицировать последние N сообщений с текстом"""
         try:
+            # Переопределяем порог уверенности если указан
+            if threshold is not None:
+                old_threshold = self.confidence_threshold
+                self.confidence_threshold = threshold
+            
+            # Конвертируем IDs в int если они пришли как строки
+            if channel_ids:
+                channel_ids = [int(cid) for cid in channel_ids]
+            if topic_ids:
+                topic_ids = [int(tid) for tid in topic_ids]
+            
             config = get_config()
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
-            rows = await conn.fetch(
-                """
+            
+            # Формируем SQL запрос с фильтрами
+            query = """
                 SELECT id, text_content
                 FROM messages
                 WHERE text_content IS NOT NULL AND length(text_content) > 0
-                ORDER BY published_at DESC
-                LIMIT $1
-                """,
-                limit
-            )
+            """
+            params = []
+            param_num = 1
+            
+            # Добавляем фильтр по каналам если указан
+            if channel_ids:
+                query += f" AND channel_id = ANY(${param_num})"
+                params.append(channel_ids)
+                param_num += 1
+            
+            query += f" ORDER BY published_at DESC LIMIT ${param_num}"
+            params.append(limit)
+            
+            rows = await conn.fetch(query, *params)
             await conn.close()
+            
+            # Если указаны темы, получаем только их
+            topics_to_check = None
+            if topic_ids:
+                topics_to_check = await self._get_topics_by_ids(topic_ids)
+            else:
+                topics_to_check = await self._get_all_topics()
 
             processed = 0
             for row in rows:
                 try:
-                    await self.classify_message(row['id'], row['text_content'])
+                    await self._classify_message_with_topics(row['id'], row['text_content'], topics_to_check)
                     processed += 1
                 except Exception as e:
                     logger.warning(f"Классификация сообщения {row['id']} пропущена: {e}")
                     continue
+            
+            # Восстанавливаем старый порог
+            if threshold is not None:
+                self.confidence_threshold = old_threshold
+                
             return { 'processed': processed, 'limit': limit }
         except Exception as e:
             logger.error(f"Ошибка пакетной классификации: {e}")
+            raise
+    
+    async def _get_topics_by_ids(self, topic_ids: List[int]) -> List[Dict[str, Any]]:
+        """Получить темы по ID"""
+        try:
+            # Конвертируем IDs в int если они пришли как строки
+            if topic_ids:
+                topic_ids = [int(tid) for tid in topic_ids]
+            
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            rows = await conn.fetch("""
+                SELECT id, name, synonyms FROM topics WHERE id = ANY($1) ORDER BY name
+            """, topic_ids)
+            
+            topics = []
+            for row in rows:
+                topics.append({
+                    'id': row['id'],
+                    'name': row['name'],
+                    'synonyms': row['synonyms'] or []
+                })
+            
+            await conn.close()
+            return topics
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения тем по ID: {e}")
+            raise
+    
+    async def _classify_message_with_topics(self, message_id: int, text: str, 
+                                            topics: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Классифицировать сообщение по заданным темам"""
+        try:
+            # Получаем эмбеддинг сообщения
+            message_embedding = await embedding_service.provider.get_embedding(text)
+            
+            classifications = []
+            
+            for topic in topics:
+                # Получаем эмбеддинг темы (название + синонимы)
+                topic_text = f"{topic['name']} {' '.join(topic['synonyms'] or [])}"
+                topic_embedding = await embedding_service.provider.get_embedding(topic_text)
+                
+                # Вычисляем схожесть
+                similarity = self._cosine_similarity(message_embedding, topic_embedding)
+                
+                if similarity >= self.confidence_threshold:
+                    classifications.append({
+                        'topic_id': topic['id'],
+                        'topic_name': topic['name'],
+                        'score': similarity,
+                        'method': 'embedding_similarity'
+                    })
+            
+            # Сохраняем классификации в БД
+            if classifications:
+                await self._save_classifications(message_id, classifications)
+            
+            return classifications
+            
+        except Exception as e:
+            logger.error(f"Ошибка классификации сообщения {message_id}: {e}")
             raise
 
 class OnboardingService:

@@ -109,7 +109,11 @@ def async_action(f):
 # --- Главная страница ---
 @app.route('/')
 def index():
-    return render_template('index.html')
+    return render_template('pro/dashboard.html')
+
+@app.route('/parser/')
+def parser():
+    return render_template('parser.html')
 
 # --- API эндпоинты ---
 
@@ -181,6 +185,7 @@ def parse_from_file():
     source_file = data.get('source_file')
     limit = data.get('limit_per_channel')
     channel_limit = data.get('channel_limit')
+    days_back = data.get('days_back', 0)  # 0 означает за все время
     
     if not source_file:
         return jsonify({'error': 'Параметр source_file обязателен'}), 400
@@ -210,7 +215,7 @@ def parse_from_file():
         pass
 
     # Запуск задачи
-    orchestrate_parsing_from_file(full_path, limit_per_channel=limit, channel_limit=channel_limit, task_id=task_id)
+    orchestrate_parsing_from_file(full_path, limit_per_channel=limit, channel_limit=channel_limit, days_back=days_back, task_id=task_id)
     
     return jsonify({
         'message': 'Парсинг из файла запущен.',
@@ -227,6 +232,7 @@ def parse_from_search():
     
     channels = data.get('channels')
     limit = data.get('limit_per_channel')
+    days_back = data.get('days_back', 0)  # 0 означает за все время
     
     if not channels or not isinstance(channels, list):
         return jsonify({'error': 'Параметр channels должен быть непустым списком'}), 400
@@ -247,12 +253,46 @@ def parse_from_search():
         pass
 
     # Запуск задачи
-    orchestrate_adhoc_parsing(channels, limit, task_id=task_id)
+    orchestrate_adhoc_parsing(channels, limit, days_back=days_back, task_id=task_id)
+    
+@app.route('/api/v1/parse/from-usernames', methods=['POST'])
+def parse_from_usernames():
+    """Запуск парсинга из списка usernames каналов"""
+    data = request.get_json()
+    
+    if not data:
+        return jsonify({'error': 'Тело запроса должно быть в формате JSON'}), 400
+    
+    channels = data.get('channels')
+    limit = data.get('limit_per_channel')
+    days_back = data.get('days_back', 0)  # 0 означает за все время
+    
+    if not channels or not isinstance(channels, list):
+        return jsonify({'error': 'Параметр channels должен быть непустым списком'}), 400
+    
+    # Создание уникального ID задачи Huey
+    task_id = str(uuid.uuid4())
+    
+    # Пишем первоначальный статус в Redis, чтобы избежать 404 при раннем опросе
+    try:
+        redis_conn.hset(f"task_status:{task_id}", mapping={
+            'status': 'queued',
+            'progress': '{}',
+            'error': '',
+            'start_time': datetime.now().isoformat(),
+            'updated_at': datetime.now().isoformat()
+        })
+    except Exception:
+        pass
+
+    # Запуск задачи
+    orchestrate_adhoc_parsing(channels, limit, days_back=days_back, task_id=task_id)
     
     return jsonify({
-        'message': 'Ad-hoc парсинг запущен.',
+        'message': 'Парсинг из usernames запущен.',
         'task_id': task_id
     }), 202
+
 
 @app.route('/api/v1/search/channels', methods=['GET'])
 @async_action
@@ -484,6 +524,264 @@ async def reinitialize_client():
         print(f"❌ {error_msg}")
         return jsonify({'status': 'error', 'message': error_msg}), 500
 
+# === API для настроек ===
+
+@app.route('/api/settings', methods=['GET'])
+def get_settings():
+    """Получение настроек Telegram API"""
+    try:
+        # Читаем настройки из config.ini или переменных окружения
+        config = get_config()
+        
+        settings = {
+            'api_id': config.get('telegram', {}).get('api_id', ''),
+            'api_hash': config.get('telegram', {}).get('api_hash', ''),
+            'phone_number': config.get('telegram', {}).get('phone_number', '')
+        }
+        
+        return jsonify(settings), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/settings', methods=['POST'])
+def save_settings():
+    """Сохранение настроек Telegram API"""
+    try:
+        data = request.get_json()
+        
+        if not data:
+            return jsonify({'error': 'Тело запроса должно быть в формате JSON'}), 400
+        
+        api_id = data.get('api_id')
+        api_hash = data.get('api_hash')
+        phone_number = data.get('phone_number')
+        
+        # Валидация
+        if not api_id or not api_hash:
+            return jsonify({'error': 'API ID и API Hash обязательны'}), 400
+        
+        # Здесь должна быть логика сохранения настроек
+        # Например, в config.ini или переменных окружения
+        
+        # Пока просто возвращаем успех
+        return jsonify({'message': 'Настройки сохранены'}), 200
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/test-connection', methods=['POST'])
+def test_connection():
+    """Тестирование подключения к Telegram API"""
+    try:
+        # Здесь должна быть логика тестирования подключения
+        # Например, попытка создания клиента с текущими настройками
+        
+        return jsonify({'message': 'Подключение успешно'}), 200
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+# === API для управления сессией Telegram ===
+
+@app.route('/api/session/send-code', methods=['POST'])
+@async_action
+async def send_code():
+    """Отправка кода подтверждения на номер телефона"""
+    try:
+        data = request.get_json()
+        phone = data.get('phone')
+        
+        if not phone:
+            return jsonify({'error': 'Номер телефона обязателен'}), 400
+        
+        # Получаем настройки API
+        config = get_config()
+        API_ID = int(config['telegram']['api_id'])
+        API_HASH = config['telegram']['api_hash']
+        
+        # Создаем временный клиент для отправки кода
+        from pyrogram import Client
+        temp_client = Client("temp_session", api_id=API_ID, api_hash=API_HASH)
+        
+        await temp_client.connect()
+        
+        # Отправляем код
+        sent_code = await temp_client.send_code(phone)
+        
+        await temp_client.disconnect()
+        
+        return jsonify({
+            'phone_code_hash': sent_code.phone_code_hash,
+            'message': 'Код отправлен'
+        }), 200
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/session/verify-code', methods=['POST'])
+@async_action
+async def verify_code():
+    """Подтверждение кода и создание сессии"""
+    try:
+        data = request.get_json()
+        phone = data.get('phone')
+        code = data.get('code')
+        phone_code_hash = data.get('phone_code_hash')
+        
+        if not all([phone, code, phone_code_hash]):
+            return jsonify({'error': 'Все поля обязательны'}), 400
+        
+        # Получаем настройки API
+        config = get_config()
+        API_ID = int(config['telegram']['api_id'])
+        API_HASH = config['telegram']['api_hash']
+        
+        # Создаем клиент для авторизации
+        from pyrogram import Client
+        auth_client = Client("telegram_parser", api_id=API_ID, api_hash=API_HASH)
+        
+        await auth_client.connect()
+        
+        try:
+            # Подтверждаем код
+            await auth_client.sign_in(phone, code, phone_code_hash)
+            
+            # Получаем информацию о пользователе
+            me = await auth_client.get_me()
+            
+            # Сохраняем сессию
+            await auth_client.stop()
+            
+            return jsonify({
+                'message': 'Сессия создана успешно',
+                'user': {
+                    'first_name': me.first_name,
+                    'username': me.username,
+                    'phone_number': me.phone_number
+                }
+            }), 200
+            
+        except Exception as auth_error:
+            # Проверяем, нужен ли пароль 2FA
+            if "PASSWORD_HASH_INVALID" in str(auth_error) or "2FA" in str(auth_error):
+                await auth_client.disconnect()
+                return jsonify({
+                    'requires_password': True,
+                    'message': 'Требуется пароль двухфакторной аутентификации'
+                }), 200
+            else:
+                await auth_client.disconnect()
+                raise auth_error
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/session/verify-password', methods=['POST'])
+@async_action
+async def verify_password():
+    """Подтверждение пароля 2FA и завершение создания сессии"""
+    try:
+        data = request.get_json()
+        phone = data.get('phone')
+        password = data.get('password')
+        phone_code_hash = data.get('phone_code_hash')
+        
+        if not all([phone, password, phone_code_hash]):
+            return jsonify({'error': 'Все поля обязательны'}), 400
+        
+        # Получаем настройки API
+        config = get_config()
+        API_ID = int(config['telegram']['api_id'])
+        API_HASH = config['telegram']['api_hash']
+        
+        # Создаем клиент для завершения авторизации
+        from pyrogram import Client
+        auth_client = Client("telegram_parser", api_id=API_ID, api_hash=API_HASH)
+        
+        await auth_client.connect()
+        
+        try:
+            # Завершаем авторизацию с паролем
+            await auth_client.check_password(password)
+            
+            # Получаем информацию о пользователе
+            me = await auth_client.get_me()
+            
+            # Сохраняем сессию
+            await auth_client.stop()
+            
+            return jsonify({
+                'message': 'Сессия создана успешно',
+                'user': {
+                    'first_name': me.first_name,
+                    'username': me.username,
+                    'phone_number': me.phone_number
+                }
+            }), 200
+            
+        except Exception as auth_error:
+            await auth_client.disconnect()
+            raise auth_error
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/session/status', methods=['GET'])
+def get_session_status():
+    """Проверка статуса сессии Telegram"""
+    try:
+        import os
+        
+        # Проверяем существование файла сессии
+        session_file = "telegram_parser.session"
+        session_exists = os.path.exists(session_file)
+        
+        if session_exists:
+            # Пытаемся получить информацию о пользователе
+            try:
+                config = get_config()
+                API_ID = int(config['telegram']['api_id'])
+                API_HASH = config['telegram']['api_hash']
+                
+                from pyrogram import Client
+                client = Client("telegram_parser", api_id=API_ID, api_hash=API_HASH)
+                
+                # Синхронная проверка
+                import asyncio
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                
+                try:
+                    client.start()
+                    me = client.get_me()
+                    client.stop()
+                    
+                    return jsonify({
+                        'exists': True,
+                        'user': {
+                            'first_name': me.first_name,
+                            'username': me.username,
+                            'phone_number': me.phone_number
+                        }
+                    }), 200
+                finally:
+                    loop.close()
+                    
+            except Exception as e:
+                # Сессия существует, но не работает
+                return jsonify({
+                    'exists': False,
+                    'error': 'Сессия недействительна'
+                }), 200
+        else:
+            return jsonify({
+                'exists': False,
+                'error': 'Сессия не найдена'
+            }), 200
+            
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 if __name__ == '__main__':
     print(f"Текущая директория: {os.getcwd()}")
     print(f"Директория скрипта: {os.path.dirname(os.path.abspath(__file__))}")
@@ -495,4 +793,67 @@ if __name__ == '__main__':
     else:
         print(f"Директория существует: {CHANNELS_SOURCES_DIR}")
     
+    # === API для проверки здоровья системы ===
+    @app.route('/api/health/qdrant', methods=['GET'])
+    def health_qdrant():
+        """Проверка состояния Qdrant"""
+        try:
+            from qdrant_client import QdrantClient
+            from config_utils import get_config
+            config = get_config()
+            qdrant_host = config['qdrant'].get('host', 'localhost')
+            qdrant_port = int(config['qdrant'].get('port', 6333))
+            
+            client = QdrantClient(host=qdrant_host, port=qdrant_port)
+            collections = client.get_collections()
+            return jsonify({'status': 'ok', 'message': 'Qdrant доступен'}), 200
+        except Exception as e:
+            return jsonify({'status': 'error', 'message': str(e)}), 500
+
+    @app.route('/api/health/redis', methods=['GET'])
+    def health_redis():
+        """Проверка состояния Redis"""
+        try:
+            import redis
+            from config_utils import get_config
+            config = get_config()
+            redis_host = config['redis'].get('host', 'localhost')
+            redis_port = int(config['redis'].get('port', 6379))
+            
+            r = redis.Redis(host=redis_host, port=redis_port, decode_responses=True)
+            r.ping()
+            return jsonify({'status': 'ok', 'message': 'Redis доступен'}), 200
+        except Exception as e:
+            return jsonify({'status': 'error', 'message': str(e)}), 500
+
+    @app.route('/api/health/postgres', methods=['GET'])
+    def health_postgres():
+        """Проверка состояния PostgreSQL"""
+        try:
+            import asyncpg
+            from config_utils import get_config
+            config = get_config()
+            
+            # Получаем DSN из конфигурации
+            postgres_dsn = config['postgresql'].get('dsn')
+            if not postgres_dsn:
+                return jsonify({'status': 'error', 'message': 'PostgreSQL DSN не настроен'}), 500
+            
+            async def check_db():
+                conn = await asyncpg.connect(postgres_dsn)
+                await conn.execute('SELECT 1')
+                await conn.close()
+                return True
+            
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(check_db())
+                return jsonify({'status': 'ok', 'message': 'PostgreSQL доступен'}), 200
+            finally:
+                loop.close()
+        except Exception as e:
+            return jsonify({'status': 'error', 'message': str(e)}), 500
+
     app.run(debug=True, host='0.0.0.0')

@@ -5,12 +5,14 @@ Flask API endpoints для Pro-режима
 from flask import Blueprint, request, jsonify, render_template
 import asyncio
 import logging
+import redis
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from pro_mode import pro_mode_service
 from pro_mode.classification_service import onboarding_service, classification_service
 from pro_mode.deduplication_service import deduplication_service
 from pro_mode.embedding_service import embedding_service
+from pro_mode.export_service import export_service
 from config_utils import get_config
 import asyncpg
 import redis
@@ -74,6 +76,33 @@ def get_topics():
         logger.error(f"Ошибка получения тем: {e}")
         return jsonify({'error': 'Ошибка получения тем'}), 500
 
+@pro_bp.route('/api/topics/list', methods=['GET'])
+def get_topics_list():
+    """Получить список всех тем из БД (для модального окна классификации)"""
+    try:
+        import asyncpg
+        from config_utils import get_config
+        async def _fetch_topics():
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            rows = await conn.fetch("""
+                SELECT id, name, color, description FROM topics ORDER BY name
+            """)
+            await conn.close()
+            return [
+                {
+                    'id': r['id'],
+                    'name': r['name'],
+                    'color': r['color'],
+                    'description': r['description']
+                } for r in rows
+            ]
+        topics = asyncio.run(_fetch_topics())
+        return jsonify({'status': 'ok', 'topics': topics})
+    except Exception as e:
+        logger.error(f"Ошибка получения тем: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
 
 @pro_bp.route('/api/channels', methods=['GET'])
 def get_channels():
@@ -91,7 +120,8 @@ def get_channels():
             return [
                 {
                     'id': r['id'],
-                    'title': r['name'],  # Используем name как title
+                    'name': r['name'],
+                    'title': r['name'],
                     'username': r['username'],
                     'description': r['description'],
                     'members_count': None,  # Колонка не существует
@@ -104,6 +134,33 @@ def get_channels():
     except Exception as e:
         logger.error(f"Ошибка получения каналов: {e}")
         return jsonify({'error': 'Ошибка получения каналов'}), 500
+
+@pro_bp.route('/api/channels/list', methods=['GET'])
+def get_channels_list():
+    """Получить список всех каналов из БД (для модального окна классификации)"""
+    try:
+        import asyncpg
+        from config_utils import get_config
+        async def _fetch_channels():
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            rows = await conn.fetch("""
+                SELECT id, name, username, description FROM channels ORDER BY name
+            """)
+            await conn.close()
+            return [
+                {
+                    'id': r['id'],
+                    'name': r['name'],
+                    'username': r['username'],
+                    'description': r['description']
+                } for r in rows
+            ]
+        channels = asyncio.run(_fetch_channels())
+        return jsonify({'status': 'ok', 'channels': channels})
+    except Exception as e:
+        logger.error(f"Ошибка получения каналов: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
 
 @pro_bp.route('/api/onboarding/preferences', methods=['POST'])
 def save_user_preferences():
@@ -146,12 +203,81 @@ def run_batch_classification():
     """Запустить пакетную классификацию последних N сообщений"""
     try:
         data = request.get_json(silent=True) or {}
-        limit = int(data.get('limit', 500))
-        result = asyncio.run(classification_service.classify_recent_messages(limit=limit))
-        return jsonify({'status': 'ok', 'result': result})
+        limit = int(data.get('limit', 1000))
+        threshold = float(data.get('threshold', 0.8))
+        topic_ids = data.get('topic_ids', [])
+        channel_ids = data.get('channel_ids', [])
+        
+        # Для простоты возвращаем синхронный вызов
+        # В будущем можно добавить Huey task
+        result = asyncio.run(classification_service.classify_recent_messages(
+            limit=limit,
+            threshold=threshold,
+            topic_ids=topic_ids if topic_ids else None,
+            channel_ids=channel_ids if channel_ids else None
+        ))
+        return jsonify({'status': 'ok', 'task_id': 'sync', 'result': result})
     except Exception as e:
         logger.error(f"Ошибка запуска классификации: {e}")
         return jsonify({'error': 'Ошибка запуска классификации'}), 500
+
+@pro_bp.route('/api/classify/status/<task_id>', methods=['GET'])
+def get_classification_status(task_id):
+    """Получить статус задачи классификации"""
+    try:
+        # Для синхронной задачи возвращаем статус завершенной
+        return jsonify({
+            'status': 'ok',
+            'finished': True,
+            'current': 0,
+            'total': 0,
+            'classified': 0,
+            'unclassified': 0
+        })
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса классификации: {e}")
+        return jsonify({'error': 'Ошибка получения статуса'}), 500
+
+@pro_bp.route('/api/classify/export', methods=['GET'])
+def export_classification():
+    """Экспортировать результаты классификации"""
+    try:
+        topic_ids = request.args.getlist('topic_ids', type=int)
+        threshold = float(request.args.get('threshold', 0.8))
+        
+        result = asyncio.run(export_service.export_classification_results(
+            topic_ids=topic_ids if topic_ids else None,
+            threshold=threshold
+        ))
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Ошибка экспорта классификации: {e}")
+        return jsonify({'error': 'Ошибка экспорта'}), 500
+
+@pro_bp.route('/api/classify/download/parquet', methods=['GET'])
+def download_classification_parquet():
+    """Скачать файл classification.parquet"""
+    try:
+        from flask import send_file
+        return send_file('artifacts/classification/classification.parquet', 
+                        as_attachment=True,
+                        download_name='classification.parquet')
+    except Exception as e:
+        logger.error(f"Ошибка скачивания parquet: {e}")
+        return jsonify({'error': 'Файл не найден'}), 404
+
+@pro_bp.route('/api/classify/download/json', methods=['GET'])
+def download_classification_json():
+    """Скачать файл classification.json"""
+    try:
+        from flask import send_file
+        return send_file('artifacts/classification/classification.json',
+                        as_attachment=True,
+                        download_name='classification.json',
+                        mimetype='application/json')
+    except Exception as e:
+        logger.error(f"Ошибка скачивания json: {e}")
+        return jsonify({'error': 'Файл не найден'}), 404
 
 @pro_bp.route('/api/feed', methods=['GET'])
 def get_event_feed():
@@ -185,6 +311,63 @@ def get_event_feed():
     except Exception as e:
         logger.error(f"Ошибка получения ленты: {e}")
         return jsonify({'error': 'Ошибка получения ленты'}), 500
+
+@pro_bp.route('/api/messages/by-topic', methods=['GET'])
+def get_messages_by_topic():
+    """Получить сообщения по теме"""
+    try:
+        topic_id = request.args.get('topic_id')
+        if not topic_id:
+            return jsonify({'error': 'topic_id required'}), 400
+        
+        topic_id = int(topic_id)
+        limit = int(request.args.get('limit', 50))
+        offset = int(request.args.get('offset', 0))
+        
+        result = asyncio.run(get_classified_messages(topic_id, limit, offset))
+        return jsonify(result)
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения сообщений по теме: {e}")
+        return jsonify({'error': 'Ошибка получения сообщений'}), 500
+
+async def get_classified_messages(topic_id: int, limit: int, offset: int):
+    """Получить классифицированные сообщения по теме"""
+    try:
+        config = get_config()
+        conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+        
+        # Получаем сообщения с выбранной темой
+        rows = await conn.fetch("""
+            SELECT m.id, m.text_content, m.published_at, 
+                   c.name as channel_name, c.id as channel_id,
+                   mt.score
+            FROM message_topics mt
+            JOIN messages m ON mt.message_id = m.id
+            JOIN channels c ON m.channel_id = c.id
+            WHERE mt.topic_id = $1
+            ORDER BY m.published_at DESC
+            LIMIT $2 OFFSET $3
+        """, topic_id, limit, offset)
+        
+        await conn.close()
+        
+        messages = []
+        for row in rows:
+            messages.append({
+                'message_id': row['id'],
+                'text': row['text_content'][:500] if row['text_content'] else '',
+                'channel_name': row['channel_name'],
+                'channel_id': row['channel_id'],
+                'published_at': row['published_at'].isoformat() if row['published_at'] else None,
+                'score': float(row['score']) if row['score'] else 0.0
+            })
+        
+        return {'messages': messages, 'total': len(messages)}
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения сообщений по теме: {e}")
+        raise
 
 @pro_bp.route('/api/search/semantic', methods=['POST'])
 def semantic_search():
@@ -471,14 +654,15 @@ def get_deduplication_stats():
             cursor.execute("SELECT COUNT(*) as total_links FROM cluster_messages")
             total_links = cursor.fetchone()['total_links']
             
-            # Статистика по размерам кластеров
+            # Статистика по размерам кластеров (только активные кластеры с сообщениями)
             cursor.execute("""
                 SELECT 
                     COUNT(cm.message_id) as cluster_size,
-                    COUNT(*) as cluster_count
+                    COUNT(DISTINCT dc.cluster_id) as cluster_count
                 FROM dedup_clusters dc
-                LEFT JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                INNER JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
                 GROUP BY dc.cluster_id
+                HAVING COUNT(cm.message_id) > 0
                 ORDER BY cluster_size
             """)
             cluster_sizes = cursor.fetchall()
@@ -487,10 +671,10 @@ def get_deduplication_stats():
             size_stats = {}
             for row in cluster_sizes:
                 size = row['cluster_size']
-                count = row['cluster_count']
+                cluster_count = 1  # Каждый row - это один кластер
                 if size not in size_stats:
                     size_stats[size] = 0
-                size_stats[size] += count
+                size_stats[size] += cluster_count
             
             # Средний размер кластера
             avg_cluster_size = total_links / total_clusters if total_clusters > 0 else 0
@@ -562,15 +746,24 @@ def trigger_indexing():
 def run_dedup():
     """Запустить пакетную дедупликацию с параметрами threshold и limit"""
     try:
+        # Сначала инициализируем embedding_service если он еще не инициализирован
+        try:
+            asyncio.run(embedding_service.initialize())
+        except Exception as e:
+            logger.warning(f"Embedding service уже инициализирован: {e}")
+        
         data = request.get_json(silent=True) or {}
         threshold = float(data.get('threshold', 0.8))
         limit = int(data.get('limit', 1000))
+        
+        logger.info(f"Запуск дедупликации: threshold={threshold}, limit={limit}")
+        
         # Выполняем синхронно через asyncio.run
         result = asyncio.run(deduplication_service.run_batch_dedup(limit=limit, threshold=threshold))
         return jsonify({'status': 'ok', 'result': result})
     except Exception as e:
-        logger.error(f"Ошибка запуска дедупликации: {e}")
-        return jsonify({'error': 'Ошибка запуска дедупликации'}), 500
+        logger.error(f"Ошибка запуска дедупликации: {e}", exc_info=True)
+        return jsonify({'error': f'Ошибка запуска дедупликации: {str(e)}'}), 500
 
 @pro_bp.route('/api/stats', methods=['GET'])
 def get_pro_stats():
@@ -592,12 +785,6 @@ async def _get_pro_stats_async():
         config = get_config()
         conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
         
-        # Количество проиндексированных сообщений
-        indexed_count = await conn.fetchval("""
-            SELECT COUNT(*) FROM embeddings 
-            WHERE model = 'sberbank-ai/sbert_large_nlu_ru'
-        """)
-        
         # Общее количество сообщений
         total_messages = await conn.fetchval("SELECT COUNT(*) FROM messages")
         
@@ -612,6 +799,7 @@ async def _get_pro_stats_async():
         
         # Информация о коллекции telegram_messages
         collection_info = {"points_count": 0, "vectors_count": 0}
+        indexed_count = 0  # Используем реальное количество векторов из Qdrant
         if qdrant_status == "✅ Доступен":
             try:
                 collection_info = await embedding_service.qdrant.get_collection_info("telegram_messages")
@@ -620,6 +808,7 @@ async def _get_pro_stats_async():
             try:
                 # Точное количество точек (векторов) в коллекции
                 vectors_count = await embedding_service.qdrant.count_points("telegram_messages", exact=True)
+                indexed_count = vectors_count  # Используем точное количество из Qdrant
                 collection_info["vectors_count"] = vectors_count
                 collection_info["points_count"] = vectors_count
             except Exception:
@@ -663,32 +852,174 @@ async def _get_pro_stats_async():
 
 @pro_bp.route('/api/index/run', methods=['POST'])
 def run_indexing():
-    """Запуск индексации сообщений"""
+    """Запуск индексации сообщений с настройками"""
     try:
         data = request.get_json() or {}
-        limit = data.get('limit', 100)
         
-        # Выполняем индексацию синхронно для получения результата
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
+        # Извлекаем параметры из запроса
+        settings = {
+            'batch_size': data.get('batch_size', 50),
+            'limit': data.get('limit', 1000),
+            'threads': data.get('threads', 4),
+            'model': data.get('model', 'sberbank-ai/sbert_large_nlu_ru'),
+            'min_text_length': data.get('min_text_length', 10),
+            'days_back': data.get('days_back', 0),
+            'skip_existing': data.get('skip_existing', True)
+        }
         
+        # Валидация параметров
+        if settings['batch_size'] < 1 or settings['batch_size'] > 500:
+            return jsonify({"status": "error", "error": "Размер батча должен быть от 1 до 500"}), 400
+        
+        if settings['limit'] < 0 or settings['limit'] > 10000:
+            return jsonify({"status": "error", "error": "Лимит сообщений должен быть от 0 до 10000"}), 400
+        
+        if settings['threads'] < 1 or settings['threads'] > 16:
+            return jsonify({"status": "error", "error": "Количество потоков должно быть от 1 до 16"}), 400
+        
+        # Запускаем индексацию асинхронно через Huey
+        from pro_mode.tasks_pro import index_batch_task, update_indexing_status, check_task_completion
+        task = index_batch_task(settings)
+        task_id = str(task.id)
+        
+        # Сохраняем task_id в Redis для отслеживания
+        import redis
+        from config_utils import get_config
+        import time
+        config = get_config()
+        redis_client = redis.Redis(
+            host=config['redis']['host'],
+            port=int(config['redis']['port']),
+            decode_responses=True
+        )
+        
+        task_key = f"huey:telegram-parser:task:{task_id}"
+        redis_client.hset(task_key, mapping={
+            'status': 'running',
+            'started_at': str(time.time())
+        })
+        redis_client.expire(task_key, 3600)
+        
+        # Запускаем задачу обновления статуса после завершения основной задачи
+        # Используем отдельную задачу для обновления статуса
+        update_indexing_status(task_id, 'running')
+        
+        # Запускаем задачу проверки завершения через 2 секунды
+        # В Huey используем schedule() метод для отложенного выполнения
         try:
-            from pro_mode.tasks_pro import _index_batch
-            result = loop.run_until_complete(_index_batch(limit=limit))
-            
-            return jsonify({
-                "status": "ok",
-                "result": {
-                    "processed": result.get('processed', 0),
-                    "indexed": result.get('indexed', 0),
-                    "message": f"Индексация завершена: обработано {result.get('processed', 0)} сообщений, проиндексировано {result.get('indexed', 0)}"
-                }
-            })
-        finally:
-            loop.close()
+            check_task_completion.schedule(args=(task_id,), delay=2)
+        except Exception as e:
+            logger.warning(f"Не удалось запланировать проверку статуса: {e}")
+        
+        return jsonify({
+            "status": "ok",
+            "task_id": task_id,
+            "message": "Индексация запущена в фоновом режиме",
+            "settings": settings
+        })
         
     except Exception as e:
         logger.error(f"Ошибка запуска индексации: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/index/status', methods=['GET'])
+def get_indexing_status():
+    """Получение статуса индексации"""
+    try:
+        task_id = request.args.get('task_id')
+        
+        if not task_id:
+            return jsonify({
+                "status": "error",
+                "error": "task_id обязателен"
+            }), 400
+        
+        # Получаем статус задачи из Huey через Redis
+        # Подключаемся к Redis напрямую для получения статуса задачи
+        config = get_config()
+        redis_client = redis.Redis(
+            host=config['redis']['host'],
+            port=int(config['redis']['port']),
+            decode_responses=True
+        )
+        
+        # Проверяем статус задачи в Redis
+        # Пробуем разные варианты ключей
+        possible_keys = [
+            f"huey:telegram-parser:task:{task_id}",
+            f"huey:telegram-parser:result:{task_id}",
+            f"huey:telegram-parser:{task_id}",
+            f"huey:task:{task_id}",
+            f"huey:result:{task_id}"
+        ]
+        
+        task_data = None
+        used_key = None
+        
+        for key in possible_keys:
+            task_data = redis_client.hgetall(key)
+            if task_data:
+                used_key = key
+                logger.info(f"Найдена задача по ключу: {key}")
+                break
+        
+        if not task_data:
+            # Если не нашли, попробуем получить список всех ключей для отладки
+            all_keys = redis_client.keys("huey:*")
+            logger.warning(f"Задача {task_id} не найдена. Доступные ключи Huey: {all_keys[:10]}")  # Показываем первые 10
+            return jsonify({
+                "status": "error",
+                "error": f"Задача не найдена. Проверенные ключи: {possible_keys}"
+            }), 404
+        
+        # Проверяем статус задачи
+        if task_data.get('status') == 'finished':
+            if task_data.get('error'):
+                return jsonify({
+                    "status": "error",
+                    "error": task_data.get('error'),
+                    "completed": True
+                })
+            else:
+                # Парсим результат из строки
+                import json
+                try:
+                    result_str = task_data.get('result', '{}')
+                    # Если результат уже в формате словаря, используем его
+                    if isinstance(result_str, dict):
+                        result = result_str
+                    else:
+                        # Пытаемся распарсить JSON
+                        result = json.loads(result_str)
+                    
+                    return jsonify({
+                        "status": "ok",
+                        "result": result,
+                        "completed": True
+                    })
+                except Exception as e:
+                    logger.warning(f"Ошибка парсинга результата: {e}, результат: {task_data.get('result')}")
+                    return jsonify({
+                        "status": "ok",
+                        "result": {"processed": 0, "indexed": 0},
+                        "completed": True
+                    })
+        else:
+            # Задача еще выполняется
+            return jsonify({
+                "status": "running",
+                "processed": 0,
+                "indexed": 0,
+                "total": 0,
+                "completed": False
+            })
+            
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса индексации: {e}")
         return jsonify({
             "status": "error",
             "error": str(e)
@@ -724,6 +1055,79 @@ def reset_all_data():
         
     except Exception as e:
         logger.error(f"Ошибка сброса данных: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/task-status/<task_id>', methods=['GET'])
+def get_task_status(task_id):
+    """Получить статус задачи (универсальный endpoint для любых задач)"""
+    try:
+        # Используем fallback на Redis напрямую
+        config = get_config()
+        redis_client = redis.Redis(
+            host=config['redis']['host'],
+            port=int(config['redis']['port']),
+            decode_responses=True
+        )
+        
+        # Проверяем результат напрямую в Redis
+        result_key = f"huey:telegram-parser:result:{task_id}"
+        result_data = redis_client.get(result_key)
+        
+        if result_data:
+            # Результат найден - задача завершена
+            import json
+            try:
+                result = json.loads(result_data)
+                return jsonify({
+                    "status": "completed",
+                    "result": result
+                })
+            except Exception as e:
+                logger.warning(f"Ошибка парсинга результата задачи {task_id}: {e}")
+                return jsonify({
+                    "status": "completed",
+                    "result": {}
+                })
+        
+        # Результата нет - проверяем, есть ли задача в очереди
+        task_key = f"huey:telegram-parser:task:{task_id}"
+        task_exists = redis_client.exists(task_key)
+        
+        if task_exists:
+            return jsonify({
+                "status": "pending",
+                "message": "Задача в процессе выполнения"
+            })
+        
+        # Проверяем scheduled и готовящиеся к выполнению задачи
+        scheduled_key = f"huey:telegram-parser:scheduled:{task_id}"
+        if redis_client.exists(scheduled_key):
+            return jsonify({
+                "status": "pending",
+                "message": "Задача в очереди на выполнение"
+            })
+        
+        # Проверяем выполняющиеся задачи
+        executing_key = f"huey:telegram-parser:executing:{task_id}"
+        if redis_client.exists(executing_key):
+            return jsonify({
+                "status": "pending",
+                "message": "Задача в процессе выполнения"
+            })
+        
+        # Если результата нет и задачи нет нигде - скорее всего задача еще не началась или выполняется
+        # Возвращаем pending чтобы не создавать ложных успехов
+        return jsonify({
+            "status": "pending",
+            "message": "Задача в процессе выполнения"
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса задачи: {e}")
         return jsonify({
             "status": "error",
             "error": str(e)
@@ -1003,4 +1407,27 @@ async def _add_default_topics_async():
     finally:
         await conn.close()
 
+
+@pro_bp.route('/api/export/clustering', methods=['POST'])
+def export_clustering_results():
+    """Экспорт результатов кластеризации"""
+    try:
+        from pro_mode.export_service import export_service
+        data = request.get_json() or {}
+        include_singles = data.get('include_singles', True)
+        
+        # Запускаем экспорт
+        result = asyncio.run(export_service.export_clustering_results(include_singles))
+        
+        return jsonify({
+            "status": "ok",
+            "result": result
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка экспорта результатов кластеризации: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
 

@@ -33,16 +33,17 @@ class LocalEmbeddingProvider(EmbeddingProvider):
     
     def __init__(self, model_name: str = 'sberbank-ai/sbert_large_nlu_ru'):
         super().__init__(model_name)
-        self.dimension = 1024  # Размерность для sbert_large_nlu_ru
+        self.dimension = 1024  # Правильная размерность для sberbank-ai/sbert_large_nlu_ru
         self._model = None
         self._model_lock = None
     
     def _get_model(self):
         """Ленивая загрузка модели"""
         if self._model is None:
+            import threading
+            
             try:
                 from sentence_transformers import SentenceTransformer
-                import threading
                 
                 logger.info(f"Загружаем модель {self.model_name}...")
                 self._model = SentenceTransformer(self.model_name)
@@ -140,28 +141,43 @@ class QdrantManager:
     """Менеджер для работы с Qdrant"""
     
     def __init__(self, host: str = "localhost", port: int = 6333):
-        self.client = QdrantClient(host=host, port=port)
+        self.client = QdrantClient(
+            host=host, 
+            port=port,
+            timeout=30.0  # Увеличиваем таймаут до 30 секунд
+        )
         self.collection_name = "telegram_messages"
     
     async def create_collection(self, vector_size: int):
         """Создать коллекцию в Qdrant"""
-        try:
-            # Проверим наличие, создадим при необходимости
-            collections = self.client.get_collections().collections
-            if any(c.name == self.collection_name for c in collections):
-                logger.info(f"Коллекция {self.collection_name} уже существует")
-                return
-            self.client.create_collection(
-                collection_name=self.collection_name,
-                vectors_config=VectorParams(
-                    size=vector_size,
-                    distance=Distance.COSINE
+        import asyncio
+        
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                # Проверим наличие, создадим при необходимости
+                collections = self.client.get_collections().collections
+                if any(c.name == self.collection_name for c in collections):
+                    logger.info(f"Коллекция {self.collection_name} уже существует")
+                    return
+                self.client.create_collection(
+                    collection_name=self.collection_name,
+                    vectors_config=VectorParams(
+                        size=vector_size,
+                        distance=Distance.COSINE
+                    )
                 )
-            )
-            logger.info(f"Коллекция {self.collection_name} создана")
-        except Exception as e:
-            logger.error(f"Ошибка создания/получения коллекции: {e}")
-            raise
+                logger.info(f"Коллекция {self.collection_name} создана")
+                return
+            except Exception as e:
+                logger.warning(f"Попытка {attempt + 1}/{max_retries} создания коллекции неудачна: {e}")
+                if attempt < max_retries - 1:
+                    wait_time = 2 ** attempt  # Экспоненциальная задержка: 1, 2, 4 секунды
+                    logger.info(f"Повторная попытка через {wait_time} секунд...")
+                    await asyncio.sleep(wait_time)
+                else:
+                    logger.error(f"Ошибка создания/получения коллекции после {max_retries} попыток: {e}")
+                    raise
     
     async def upsert_embedding(self, point_id: str, vector: List[float], payload: Dict[str, Any]):
         """Добавить/обновить эмбеддинг в коллекции"""

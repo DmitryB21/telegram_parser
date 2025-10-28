@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Управление парсером Telegram</title>
+    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}?v=2.1">
+    <style>
+        /* Стили для поиска каналов */
+        .search-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        
+        .search-container input {
+            flex: 1;
+        }
+        
+        .search-container button {
+            padding: 8px 12px;
+            min-width: auto;
+        }
+        
+        .search-results {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .search-results h4 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: #333;
+        }
+        
+        .search-results-list {
+            margin-bottom: 15px;
+        }
+        
+        .search-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            margin-bottom: 8px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .search-item input[type="checkbox"] {
+            margin-right: 10px;
+        }
+        
+        .search-item label {
+            flex: 1;
+            cursor: pointer;
+        }
+        
+        .search-item strong {
+            display: block;
+            margin-bottom: 4px;
+        }
+        
+        .search-item small {
+            color: #666;
+        }
+        
+        .search-actions {
+            text-align: center;
+        }
+        
+        .btn-success {
+            background: #28a745;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        .btn-success:hover:not(:disabled) {
+            background: #218838;
+        }
+        
+        .btn-success:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        
+        /* Стили для популярных каналов */
+        .popular-channels {
+            margin: 15px 0;
+        }
+        
+        .channel-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        
+        .channel-tag {
+            display: flex;
+            align-items: center;
+            padding: 6px 12px;
+            background: #f8f9fa;
+            border: 2px solid #e0e0e0;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        
+        .channel-tag:hover {
+            background: #e9ecef;
+            border-color: #007bff;
+        }
+        
+        .channel-tag input[type="checkbox"] {
+            margin-right: 6px;
+            margin: 0;
+        }
+        
+        .channel-tag input[type="checkbox"]:checked + span {
+            font-weight: bold;
+            color: #007bff;
+        }
+        
+        .channel-tag:has(input:checked) {
+            background: #007bff;
+            color: white;
+            border-color: #007bff;
+        }
+        
+        .custom-channel-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        
+        .custom-channel-container input {
+            flex: 1;
+        }
+        
+        .selected-channels {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .selected-channels h4 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: #333;
+        }
+        
+        .selected-channels-list {
+            margin-bottom: 15px;
+        }
+        
+        .selected-channel-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .selected-channel-info {
+            flex: 1;
+        }
+        
+        .selected-channel-name {
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+        
+        .selected-channel-username {
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .remove-channel-btn {
+            background: #dc3545;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 4px 8px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .remove-channel-btn:hover {
+            background: #c82333;
+        }
+        
+        .selected-channels-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid #ddd;
+        }
+        
+        .parse-settings {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        
+        /* Стили для контроля работоспособности системы */
+        .system-health {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .system-health h3 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: #333;
+            font-size: 18px;
+        }
+        
+        .health-status {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-bottom: 15px;
+        }
+        
+        .health-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #e0e0e0;
+            min-width: 150px;
+        }
+        
+        .health-label {
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .health-indicator {
+            font-size: 14px;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        
+        .health-indicator.ok {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .health-indicator.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .health-indicator.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .health-indicator.loading {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        
+        .health-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        
+        .btn-warning {
+            background: #ffc107;
+            color: #212529;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        .btn-warning:hover {
+            background: #e0a800;
+        }
+        
+        /* Дополнительные стили для мониторинга задач */
+        .monitoring-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .tasks-table-container {
+            overflow-x: auto;
+            margin-bottom: 30px;
+        }
+        
+        .tasks-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        
+        .tasks-table th,
+        .tasks-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #e0e0e0;
+        }
+        
+        .tasks-table th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .tasks-table tr:hover {
+            background: #f8f9fa;
+        }
+        
+        .task-status {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            font-weight: 500;
+        }
+        
+        .task-status.queued {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        
+        .task-status.running {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        
+        .task-status.completed {
+            background: #e8f5e8;
+            color: #2e7d32;
+        }
+        
+        .task-status.failed {
+            background: #ffebee;
+            color: #c62828;
+        }
+        
+        .progress-cell {
+            min-width: 200px;
+        }
+        
+        .progress-container {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        .progress-bar {
+            position: relative;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4caf50, #8bc34a);
+            transition: width 0.3s ease;
+            border-radius: 10px;
+        }
+        
+        .progress-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 0.8em;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .progress-stage {
+            font-size: 0.85em;
+            color: #666;
+        }
+        
+        .progress-details {
+            font-size: 0.8em;
+            color: #888;
+        }
+        
+        .logs-section {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 2px solid #e0e0e0;
+        }
+        
+        .logs-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            align-items: center;
+        }
+        
+        .logs-controls input {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        
+        .logs-container {
+            background: #f8f9fa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            line-height: 1.4;
+        }
+        
+        .log-entry {
+            margin-bottom: 8px;
+            padding: 8px;
+            background: white;
+            border-radius: 4px;
+            border-left: 4px solid #007bff;
+        }
+        
+        .log-entry.error {
+            border-left-color: #dc3545;
+            background: #fff5f5;
+        }
+        
+        .log-entry.success {
+            border-left-color: #28a745;
+            background: #f0fff4;
+        }
+        
+        .log-timestamp {
+            color: #666;
+            font-size: 0.8em;
+        }
+        
+        .log-message {
+            margin-top: 4px;
+            color: #333;
+        }
+        
+        .btn-warning {
+            background: #ffc107;
+            color: #212529;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+        
+        .btn-warning:hover {
+            background: #e0a800;
+        }
+        
+        .btn-small {
+            padding: 4px 8px;
+            font-size: 0.8em;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            margin-right: 5px;
+        }
+        
+        .btn-info {
+            background: #17a2b8;
+            color: white;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        /* Стили для модального окна сессии */
+        .modal {
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal-content {
+            background: white;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px;
+            border-bottom: 1px solid #e0e0e0;
+            background: #f8f9fa;
+            border-radius: 12px 12px 0 0;
+        }
+        
+        .modal-header h3 {
+            margin: 0;
+            color: #333;
+        }
+        
+        .close {
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+            color: #999;
+            line-height: 1;
+        }
+        
+        .close:hover {
+            color: #333;
+        }
+        
+        .modal-body {
+            padding: 20px;
+        }
+        
+        .session-step {
+            margin-bottom: 20px;
+        }
+        
+        .session-step h4 {
+            color: #007bff;
+            margin-bottom: 10px;
+        }
+        
+        .session-step p {
+            color: #666;
+            margin-bottom: 15px;
+        }
+        
+        .btn-warning {
+            background: #ffc107;
+            color: #212529;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9em;
+            margin-left: 10px;
+        }
+        
+        .btn-warning:hover {
+            background: #e0a800;
+        }
+        
+        #session-success {
+            text-align: center;
+            color: #28a745;
+        }
+        
+        #session-error {
+            text-align: center;
+            color: #dc3545;
+        }
+        
+        #session-error-message {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            border-radius: 4px;
+            padding: 10px;
+            margin-top: 10px;
+        }
+        
+        /* Стили для полноширинной карточки */
+        .full-width {
+            grid-column: 1;
+        }
+        
+        /* Стили для статуса сессии */
+        .session-status {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 12px;
+            border: 2px solid #dee2e6;
+        }
+        
+        .session-info {
+            flex: 1;
+        }
+        
+        .session-status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .session-status-indicator span:first-child {
+            font-size: 1.5em;
+        }
+        
+        .session-status-indicator span:last-child {
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .session-details {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+            margin-top: 10px;
+        }
+        
+        .session-details p {
+            margin: 5px 0;
+            color: #666;
+        }
+        
+        .session-actions {
+            display: flex;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        
+        .session-info-display {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+            margin-bottom: 15px;
+        }
+        
+        .session-info-display p {
+            margin: 0;
+            color: #495057;
+        }
+        
+        .form-help {
+            display: block;
+            margin-top: 5px;
+            font-size: 0.85em;
+            color: #666;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📡 Управление парсером Telegram</h1>
+            <div class="header-actions">
+                <a href="/pro/" class="btn-pro">🚀 Pro-режим</a>
+            </div>
+        </div>
+        
+        <div class="grid-container">
+            <!-- 1. Настройка сессии Telegram -->
+            <div class="card full-width">
+                <h2>1. Настройка сессии Telegram</h2>
+                
+                <div class="session-status">
+                    <div id="session-info" class="session-info">
+                        <div class="session-status-indicator">
+                            <span id="session-status-icon">❌</span>
+                            <span id="session-status-text">Сессия не настроена</span>
+                        </div>
+                        <div id="session-details" class="session-details" style="display: none;">
+                            <p><strong>Пользователь:</strong> <span id="session-user-name">-</span></p>
+                            <p><strong>Телефон:</strong> <span id="session-user-phone">-</span></p>
+                            <p><strong>Username:</strong> <span id="session-user-username">-</span></p>
+                        </div>
+                    </div>
+                    <div class="session-actions">
+                        <button id="setup-session-btn" class="btn-warning">🔐 Настроить сессию</button>
+                        <button id="test-session-btn" class="btn-secondary" style="display: none;">🔗 Тестировать подключение</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 2. Парсинг из файла -->
+            <div class="card">
+                <h2>2. Парсинг из файла</h2>
+                
+                <div class="form-group">
+                    <label for="source-files">Выберите файл-источник:</label>
+                    <select id="source-files" name="source-files"></select>
+                </div>
+                
+                <div id="file-info" class="info-box" style="display: none;">
+                    <p><span class="label">Всего каналов в файле:</span> <span id="total-channels">0</span></p>
+                </div>
+                
+                <div class="form-group">
+                    <label for="channel-limit">Лимит количество каналов:</label>
+                    <input type="number" id="channel-limit" name="channel-limit" value="10" min="1" max="100">
+                    <small class="form-help">Максимальное количество каналов для обработки из файла</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="parse-limit">Лимит сообщений на канал:</label>
+                    <input type="number" id="parse-limit" name="parse-limit" value="100" min="1" max="10000">
+                </div>
+                
+                <div class="form-group">
+                    <label for="parse-days">Период парсинга (дней назад):</label>
+                    <select id="parse-days" name="parse-days">
+                        <option value="1">За последний день</option>
+                        <option value="3">За последние 3 дня</option>
+                        <option value="7" selected>За последнюю неделю</option>
+                        <option value="14">За последние 2 недели</option>
+                        <option value="30">За последний месяц</option>
+                        <option value="90">За последние 3 месяца</option>
+                        <option value="0">За все время</option>
+                    </select>
+                    <small class="form-help">Ограничивает парсинг сообщениями за указанный период</small>
+                </div>
+                
+                <button id="parse-btn" class="btn-primary">🚀 Начать парсинг</button>
+                
+                <div id="parse-status" class="status-box" style="display: none;">
+                    <div class="status-header">
+                        <span class="status-icon">⏳</span>
+                        <span class="status-text">Парсинг в процессе...</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="parse-progress"></div>
+                    </div>
+                    <div class="status-details">
+                        <p>Обработано каналов: <span id="processed-channels">0</span> / <span id="total-channels-count">0</span></p>
+                        <p>Получено сообщений: <span id="total-messages">0</span></p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 3. Быстрый поиск каналов -->
+            <div class="card">
+                <h2>3. Быстрый поиск каналов</h2>
+                
+                <div class="form-group">
+                    <label for="search-query">Поиск каналов по ключевому слову:</label>
+                    <div class="search-container">
+                        <input type="text" id="search-query" placeholder="Введите ключевое слово для поиска каналов...">
+                        <button id="search-channels-btn" class="btn-primary">🔍 Найти каналы</button>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Или выберите из популярных каналов:</label>
+                    <div class="popular-channels">
+                        <div class="channel-tags">
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@mash" data-channel-name="Mash">
+                                <span>@mash</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@readovkanews" data-channel-name="Readovka News">
+                                <span>@readovkanews</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@rian_ru" data-channel-name="РИА Новости">
+                                <span>@rian_ru</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@bazabazon" data-channel-name="Baza">
+                                <span>@bazabazon</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@ostorozhno_novosti" data-channel-name="Осторожно, новости">
+                                <span>@ostorozhno_novosti</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@toporlive" data-channel-name="Топор Live">
+                                <span>@toporlive</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@moscowachnews" data-channel-name="Москвач News">
+                                <span>@moscowachnews</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@smi_rf_moskva" data-channel-name="СМИ РФ Москва">
+                                <span>@smi_rf_moskva</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@shot_shot" data-channel-name="Shot">
+                                <span>@shot_shot</span>
+                            </label>
+                            <label class="channel-tag">
+                                <input type="checkbox" value="@tassagency" data-channel-name="ТАСС">
+                                <span>@tassagency</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="custom-channel">Или введите свой канал:</label>
+                    <div class="custom-channel-container">
+                        <input type="text" id="custom-channel" placeholder="@channel_name или https://t.me/channel_name">
+                        <button id="add-custom-channel-btn" class="btn-secondary">➕ Добавить</button>
+                    </div>
+                </div>
+                
+                <div id="search-results" class="search-results" style="display: none;">
+                    <h4>Результаты поиска:</h4>
+                    <div id="search-results-list" class="search-results-list">
+                        <!-- Результаты поиска будут загружены динамически -->
+                    </div>
+                <div class="search-actions">
+                    <div class="parse-settings">
+                        <div class="form-group">
+                            <label for="search-results-parse-days">Период парсинга (дней назад):</label>
+                            <select id="search-results-parse-days" name="search-results-parse-days">
+                                <option value="1">За последний день</option>
+                                <option value="3">За последние 3 дня</option>
+                                <option value="7" selected>За последнюю неделю</option>
+                                <option value="14">За последние 2 недели</option>
+                                <option value="30">За последний месяц</option>
+                                <option value="90">За последние 3 месяца</option>
+                                <option value="0">За все время</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="search-results-parse-limit">Лимит сообщений на канал:</label>
+                            <input type="number" id="search-results-parse-limit" name="search-results-parse-limit" value="100" min="1" max="10000">
+                        </div>
+                    </div>
+                    <button id="parse-selected-channels-btn" class="btn-success" disabled>🚀 Запустить парсинг для выбранных</button>
+                </div>
+                </div>
+                
+                <div id="selected-channels" class="selected-channels" style="display: none;">
+                    <h4>Выбранные каналы для парсинга:</h4>
+                    <div id="selected-channels-list" class="selected-channels-list">
+                        <!-- Выбранные каналы будут отображаться здесь -->
+                    </div>
+                    <div class="selected-channels-actions">
+                        <div class="parse-settings">
+                            <div class="form-group">
+                                <label for="search-parse-days">Период парсинга (дней назад):</label>
+                                <select id="search-parse-days" name="search-parse-days">
+                                    <option value="1">За последний день</option>
+                                    <option value="3">За последние 3 дня</option>
+                                    <option value="7" selected>За последнюю неделю</option>
+                                    <option value="14">За последние 2 недели</option>
+                                    <option value="30">За последний месяц</option>
+                                    <option value="90">За последние 3 месяца</option>
+                                    <option value="0">За все время</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="search-parse-limit">Лимит сообщений на канал:</label>
+                                <input type="number" id="search-parse-limit" name="search-parse-limit" value="100" min="1" max="10000">
+                            </div>
+                        </div>
+                        <div class="action-buttons">
+                            <button id="parse-selected-custom-btn" class="btn-success">🚀 Запустить парсинг для выбранных</button>
+                            <button id="clear-selected-btn" class="btn-secondary">🗑️ Очистить выбор</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="channels-list" class="channels-list">
+                    <!-- Список каналов будет загружен динамически -->
+                </div>
+            </div>
+            
+            <!-- 4. Статистика -->
+            <div class="card">
+                <h2>4. Статистика</h2>
+                
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-value" id="total-messages-stat">0</div>
+                        <div class="stat-label">Всего сообщений</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="total-channels-stat">0</div>
+                        <div class="stat-label">Всего каналов</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="last-update-stat">-</div>
+                        <div class="stat-label">Последнее обновление</div>
+                    </div>
+                </div>
+                
+                <button id="refresh-stats-btn" class="btn-secondary">🔄 Обновить статистику</button>
+            </div>
+            
+            <!-- Модальное окно для настройки сессии -->
+            <div id="session-modal" class="modal" style="display: none;">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h3>🔐 Настройка сессии Telegram</h3>
+                        <span class="close" onclick="closeSessionModal()">&times;</span>
+                    </div>
+                    <div class="modal-body">
+                        <div id="session-step-0" class="session-step">
+                            <h4>Шаг 0: Настройки API</h4>
+                            <p>Введите данные API Telegram:</p>
+                            <div class="form-group">
+                                <label for="modal-api-id">API ID:</label>
+                                <input type="text" id="modal-api-id" placeholder="Введите API ID" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-api-hash">API Hash:</label>
+                                <input type="password" id="modal-api-hash" placeholder="Введите API Hash" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="modal-phone-number">Номер телефона:</label>
+                                <input type="tel" id="modal-phone-number" placeholder="+7XXXXXXXXXX" required>
+                            </div>
+                            <button id="save-api-settings-btn" class="btn-primary">💾 Сохранить настройки API</button>
+                        </div>
+                        
+                        <div id="session-step-1" class="session-step" style="display: none;">
+                            <h4>Шаг 1: Отправка кода подтверждения</h4>
+                            <p>Нажмите кнопку для отправки кода на ваш номер телефона:</p>
+                            <div class="session-info-display">
+                                <p><strong>Номер телефона:</strong> <span id="display-phone">-</span></p>
+                            </div>
+                            <button id="send-code-btn" class="btn-primary">📱 Отправить код</button>
+                        </div>
+                        
+                        <div id="session-step-2" class="session-step" style="display: none;">
+                            <h4>Шаг 2: Ввод кода подтверждения</h4>
+                            <p>Введите код, который пришел в Telegram:</p>
+                            <div class="form-group">
+                                <label for="session-code">Код подтверждения:</label>
+                                <input type="text" id="session-code" placeholder="12345" maxlength="5" required>
+                            </div>
+                            <button id="verify-code-btn" class="btn-primary">✅ Подтвердить код</button>
+                            <button id="resend-code-btn" class="btn-secondary">🔄 Отправить повторно</button>
+                        </div>
+                        
+                        <div id="session-step-3" class="session-step" style="display: none;">
+                            <h4>Шаг 3: Пароль двухфакторной аутентификации (если включен)</h4>
+                            <p>Введите пароль двухфакторной аутентификации:</p>
+                            <div class="form-group">
+                                <label for="session-password">Пароль 2FA:</label>
+                                <input type="password" id="session-password" placeholder="Ваш пароль 2FA">
+                            </div>
+                            <button id="verify-password-btn" class="btn-primary">🔒 Подтвердить пароль</button>
+                        </div>
+                        
+                        <div id="session-result" class="session-step" style="display: none;">
+                            <div id="session-success" style="display: none;">
+                                <h4>✅ Сессия успешно создана!</h4>
+                                <p>Теперь вы можете использовать Telegram API.</p>
+                            </div>
+                            <div id="session-error" style="display: none;">
+                                <h4>❌ Ошибка создания сессии</h4>
+                                <p id="session-error-message"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 5. Мониторинг задач -->
+            <div class="card">
+                <h2>5. Мониторинг задач</h2>
+                
+                <!-- Контроль работоспособности системы -->
+                <div class="system-health">
+                    <h3>🔧 Состояние системы</h3>
+                    <div class="health-status">
+                        <div class="health-item">
+                            <span class="health-label">Qdrant:</span>
+                            <span id="qdrant-status" class="health-indicator">⏳ Проверка...</span>
+                        </div>
+                        <div class="health-item">
+                            <span class="health-label">Redis:</span>
+                            <span id="redis-status" class="health-indicator">⏳ Проверка...</span>
+                        </div>
+                        <div class="health-item">
+                            <span class="health-label">PostgreSQL:</span>
+                            <span id="postgres-status" class="health-indicator">⏳ Проверка...</span>
+                        </div>
+                    </div>
+                    <div class="health-actions">
+                        <button id="check-health-btn" class="btn-secondary">🔄 Проверить состояние</button>
+                        <button id="auto-refresh-btn" class="btn-primary">🔄 Автообновление</button>
+                    </div>
+                </div>
+                
+                <div class="monitoring-controls">
+                    <button id="refresh-tasks-btn" class="btn-secondary">🔄 Обновить</button>
+                    <button id="clear-completed-btn" class="btn-warning">🗑️ Очистить завершенные</button>
+                </div>
+                
+                <div class="tasks-table-container">
+                    <table class="tasks-table">
+                        <thead>
+                            <tr>
+                                <th>ID задачи</th>
+                                <th>Статус</th>
+                                <th>Прогресс</th>
+                                <th>Время начала</th>
+                                <th>Длительность</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tasks-table-body">
+                            <!-- Задачи будут загружены динамически -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div class="logs-section">
+                    <h3>📋 Логи прогресса</h3>
+                    <div class="logs-controls">
+                        <input type="text" id="task-filter" placeholder="Фильтр по ID задачи">
+                        <input type="number" id="logs-limit" value="50" min="10" max="500" placeholder="Количество записей">
+                        <button id="refresh-logs-btn" class="btn-secondary">🔄 Обновить логи</button>
+                    </div>
+                    <div id="logs-container" class="logs-container">
+                        <!-- Логи будут загружены динамически -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Загрузка файлов-источников при инициализации
+        document.addEventListener('DOMContentLoaded', function() {
+            loadSourceFiles();
+            loadStats();
+            loadChannels();
+            loadTasks();
+            loadLogs();
+            checkSessionStatus();
+            
+            // Автообновление каждые 5 секунд
+            setInterval(() => {
+                loadTasks();
+                loadLogs();
+            }, 5000);
+        });
+
+        // Загрузка файлов-источников
+        async function loadSourceFiles() {
+            try {
+                const response = await fetch('/api/v1/sources/files');
+                const data = await response.json();
+                
+                const select = document.getElementById('source-files');
+                select.innerHTML = '<option value="">Выберите файл...</option>';
+                
+                if (data.files && data.files.length > 0) {
+                    data.files.forEach(file => {
+                        const option = document.createElement('option');
+                        option.value = file;
+                        option.textContent = file;
+                        select.appendChild(option);
+                    });
+                } else {
+                    const option = document.createElement('option');
+                    option.value = '';
+                    option.textContent = 'Файлы не найдены';
+                    option.disabled = true;
+                    select.appendChild(option);
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки файлов:', error);
+                const select = document.getElementById('source-files');
+                select.innerHTML = '<option value="">Ошибка загрузки файлов</option>';
+            }
+        }
+
+        // Обработка выбора файла
+        document.getElementById('source-files').addEventListener('change', function() {
+            const selectedFile = this.value;
+            if (selectedFile) {
+                loadFileInfo(selectedFile);
+            } else {
+                document.getElementById('file-info').style.display = 'none';
+            }
+        });
+
+        // Загрузка информации о файле
+        async function loadFileInfo(filename) {
+            try {
+                const response = await fetch(`/api/v1/sources/file-info?filename=${filename}`);
+                const info = await response.json();
+                
+                document.getElementById('total-channels').textContent = info.total_channels;
+                document.getElementById('file-info').style.display = 'block';
+            } catch (error) {
+                console.error('Ошибка загрузки информации о файле:', error);
+            }
+        }
+
+        // Запуск парсинга
+        document.getElementById('parse-btn').addEventListener('click', async function() {
+            const selectedFile = document.getElementById('source-files').value;
+            const limit = document.getElementById('parse-limit').value;
+            const channelLimit = document.getElementById('channel-limit').value;
+            const parseDays = document.getElementById('parse-days').value;
+            
+            if (!selectedFile) {
+                alert('Выберите файл-источник');
+                return;
+            }
+            
+            try {
+                // Показываем статус парсинга
+                document.getElementById('parse-status').style.display = 'block';
+                document.getElementById('parse-btn').disabled = true;
+                
+                const response = await fetch('/api/v1/parse/from-file', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        source_file: selectedFile,
+                        limit_per_channel: parseInt(limit),
+                        channel_limit: parseInt(channelLimit),
+                        days_back: parseInt(parseDays)
+                    })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    console.log('Парсинг завершен:', result);
+                    
+                    // Обновляем статистику
+                    loadStats();
+                } else {
+                    const error = await response.json();
+                    alert('Ошибка парсинга: ' + error.error);
+                }
+            } catch (error) {
+                console.error('Ошибка парсинга:', error);
+                alert('Ошибка парсинга: ' + error.message);
+            } finally {
+                document.getElementById('parse-status').style.display = 'none';
+                document.getElementById('parse-btn').disabled = false;
+            }
+        });
+
+        // Загрузка статистики
+        async function loadStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const stats = await response.json();
+                
+                document.getElementById('total-messages-stat').textContent = stats.total_messages || 0;
+                document.getElementById('total-channels-stat').textContent = stats.total_channels || 0;
+                document.getElementById('last-update-stat').textContent = stats.last_update || '-';
+            } catch (error) {
+                console.error('Ошибка загрузки статистики:', error);
+            }
+        }
+
+        // Обновление статистики
+        document.getElementById('refresh-stats-btn').addEventListener('click', loadStats);
+
+        // Загрузка каналов
+        async function loadChannels() {
+            try {
+                const response = await fetch('/api/channels');
+                const channels = await response.json();
+                
+                const channelsList = document.getElementById('channels-list');
+                channelsList.innerHTML = '';
+                
+                channels.forEach(channel => {
+                    const channelItem = document.createElement('div');
+                    channelItem.className = 'channel-item';
+                    channelItem.innerHTML = `
+                        <input type="checkbox" class="channel-checkbox" data-id="${channel.id}">
+                        <div class="channel-info">
+                            <div class="channel-name">${channel.name || channel.username || 'Без названия'}</div>
+                            <div class="channel-details">
+                                <span class="channel-id">ID: ${channel.id}</span>
+                                <span class="channel-messages">Сообщений: ${channel.message_count || 0}</span>
+                            </div>
+                        </div>
+                    `;
+                    channelsList.appendChild(channelItem);
+                });
+            } catch (error) {
+                console.error('Ошибка загрузки каналов:', error);
+            }
+        }
+
+        // Поиск каналов по ключевому слову
+        document.getElementById('search-channels-btn').addEventListener('click', async function() {
+            const query = document.getElementById('search-query').value.trim();
+            
+            if (!query) {
+                alert('Введите ключевое слово для поиска');
+                return;
+            }
+            
+            const searchResultsDiv = document.getElementById('search-results');
+            const searchResultsList = document.getElementById('search-results-list');
+            const parseSelectedBtn = document.getElementById('parse-selected-channels-btn');
+            
+            searchResultsDiv.style.display = 'block';
+            searchResultsList.innerHTML = '<div style="text-align: center; padding: 20px;"><i>Поиск каналов...</i></div>';
+            parseSelectedBtn.disabled = true;
+            
+            try {
+                const response = await fetch(`/api/v1/search/channels?q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+                
+                if (data.results && data.results.length > 0) {
+                    const resultsHtml = data.results.map((channel, index) => `
+                        <div class="search-item">
+                            <input type="checkbox" id="search-channel-${index}" data-channel-data='${JSON.stringify(channel)}'>
+                            <label for="search-channel-${index}">
+                                <strong>${channel.title}</strong>
+                                ${channel.username ? `(@${channel.username})` : ''}
+                                <small>ID: ${channel.id}</small>
+                            </label>
+                        </div>
+                    `).join('');
+                    
+                    searchResultsList.innerHTML = resultsHtml;
+                    
+                    // Добавляем обработчики для чекбоксов
+                    document.querySelectorAll('#search-results-list input[type="checkbox"]').forEach(checkbox => {
+                        checkbox.addEventListener('change', function() {
+                            const checkedBoxes = document.querySelectorAll('#search-results-list input[type="checkbox"]:checked');
+                            document.getElementById('parse-selected-channels-btn').disabled = checkedBoxes.length === 0;
+                        });
+                    });
+                } else {
+                    searchResultsList.innerHTML = '<div style="text-align: center; padding: 20px;"><i>Каналы не найдены.</i></div>';
+                }
+            } catch (error) {
+                console.error('Ошибка поиска:', error);
+                searchResultsList.innerHTML = '<div style="text-align: center; padding: 20px; color: red;"><i>Ошибка поиска каналов.</i></div>';
+            }
+        });
+
+        // Обработка выбора популярных каналов
+        document.querySelectorAll('.channel-tag input[type="checkbox"]').forEach(checkbox => {
+            checkbox.addEventListener('change', function() {
+                updateSelectedChannels();
+            });
+        });
+
+        // Добавление пользовательского канала
+        document.getElementById('add-custom-channel-btn').addEventListener('click', function() {
+            const customChannel = document.getElementById('custom-channel').value.trim();
+            if (!customChannel) {
+                alert('Введите название канала');
+                return;
+            }
+            
+            // Нормализуем формат канала
+            let channelName = customChannel;
+            if (customChannel.startsWith('https://t.me/')) {
+                channelName = '@' + customChannel.replace('https://t.me/', '');
+            } else if (!customChannel.startsWith('@')) {
+                channelName = '@' + customChannel;
+            }
+            
+            // Добавляем канал в список выбранных
+            addChannelToSelected(channelName, channelName.replace('@', ''));
+            
+            // Очищаем поле ввода
+            document.getElementById('custom-channel').value = '';
+        });
+
+        // Поиск по Enter для пользовательского канала
+        document.getElementById('custom-channel').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                document.getElementById('add-custom-channel-btn').click();
+            }
+        });
+
+        // Функция обновления списка выбранных каналов
+        function updateSelectedChannels() {
+            const selectedChannelsDiv = document.getElementById('selected-channels');
+            const selectedChannelsList = document.getElementById('selected-channels-list');
+            
+            // Собираем все выбранные каналы
+            const selectedChannels = [];
+            
+            // Добавляем популярные каналы
+            document.querySelectorAll('.channel-tag input[type="checkbox"]:checked').forEach(checkbox => {
+                selectedChannels.push({
+                    username: checkbox.value,
+                    name: checkbox.dataset.channelName
+                });
+            });
+            
+            // Добавляем пользовательские каналы (из data-атрибута)
+            const customChannels = selectedChannelsDiv.dataset.customChannels ? 
+                JSON.parse(selectedChannelsDiv.dataset.customChannels) : [];
+            selectedChannels.push(...customChannels);
+            
+            if (selectedChannels.length > 0) {
+                selectedChannelsDiv.style.display = 'block';
+                
+                const channelsHtml = selectedChannels.map((channel, index) => `
+                    <div class="selected-channel-item">
+                        <div class="selected-channel-info">
+                            <div class="selected-channel-name">${channel.name}</div>
+                            <div class="selected-channel-username">${channel.username}</div>
+                        </div>
+                        <button class="remove-channel-btn" onclick="removeSelectedChannel(${index})">✕</button>
+                    </div>
+                `).join('');
+                
+                selectedChannelsList.innerHTML = channelsHtml;
+            } else {
+                selectedChannelsDiv.style.display = 'none';
+            }
+        }
+
+        // Функция добавления канала в список выбранных
+        function addChannelToSelected(username, name) {
+            const selectedChannelsDiv = document.getElementById('selected-channels');
+            const customChannels = selectedChannelsDiv.dataset.customChannels ? 
+                JSON.parse(selectedChannelsDiv.dataset.customChannels) : [];
+            
+            // Проверяем, не добавлен ли уже этот канал
+            const exists = customChannels.some(ch => ch.username === username) ||
+                          document.querySelector(`.channel-tag input[value="${username}"]:checked`);
+            
+            if (!exists) {
+                customChannels.push({ username, name });
+                selectedChannelsDiv.dataset.customChannels = JSON.stringify(customChannels);
+                updateSelectedChannels();
+            } else {
+                alert('Этот канал уже выбран');
+            }
+        }
+
+        // Функция удаления канала из списка выбранных
+        function removeSelectedChannel(index) {
+            const selectedChannelsDiv = document.getElementById('selected-channels');
+            const customChannels = selectedChannelsDiv.dataset.customChannels ? 
+                JSON.parse(selectedChannelsDiv.dataset.customChannels) : [];
+            
+            if (index < customChannels.length) {
+                customChannels.splice(index, 1);
+                selectedChannelsDiv.dataset.customChannels = JSON.stringify(customChannels);
+                updateSelectedChannels();
+            }
+        }
+
+        // Очистка всех выбранных каналов
+        document.getElementById('clear-selected-btn').addEventListener('click', function() {
+            // Снимаем все чекбоксы
+            document.querySelectorAll('.channel-tag input[type="checkbox"]').forEach(checkbox => {
+                checkbox.checked = false;
+            });
+            
+            // Очищаем пользовательские каналы
+            const selectedChannelsDiv = document.getElementById('selected-channels');
+            selectedChannelsDiv.dataset.customChannels = '[]';
+            
+            updateSelectedChannels();
+        });
+
+        // Запуск парсинга для выбранных каналов (популярные + пользовательские)
+        document.getElementById('parse-selected-custom-btn').addEventListener('click', async function() {
+            const selectedChannelsDiv = document.getElementById('selected-channels');
+            const customChannels = selectedChannelsDiv.dataset.customChannels ? 
+                JSON.parse(selectedChannelsDiv.dataset.customChannels) : [];
+            
+            // Собираем все выбранные каналы
+            const channelsToParse = [];
+            
+            // Добавляем популярные каналы
+            document.querySelectorAll('.channel-tag input[type="checkbox"]:checked').forEach(checkbox => {
+                channelsToParse.push({
+                    username: checkbox.value,
+                    name: checkbox.dataset.channelName
+                });
+            });
+            
+            // Добавляем пользовательские каналы
+            channelsToParse.push(...customChannels);
+            
+            if (channelsToParse.length === 0) {
+                alert('Выберите каналы для парсинга');
+                return;
+            }
+            
+            const parseDays = document.getElementById('search-parse-days').value;
+            const messageLimit = parseInt(document.getElementById('search-parse-limit').value) || 100;
+            
+            try {
+                // Преобразуем каналы в формат для API
+                const channelsForAPI = channelsToParse.map(channel => ({
+                    username: channel.username,
+                    name: channel.name
+                }));
+                
+                const response = await fetch('/api/v1/parse/from-usernames', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        channels: channelsForAPI,
+                        limit_per_channel: messageLimit,
+                        days_back: parseInt(parseDays)
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    alert(`Парсинг запущен для ${channelsToParse.length} каналов!\nЗадача ID: ${data.task_id}`);
+                    
+                    // Очищаем выбор
+                    document.getElementById('clear-selected-btn').click();
+                    
+                    // Перезагружаем список каналов
+                    loadChannels();
+                } else {
+                    alert(`Ошибка запуска парсинга: ${data.error || 'Неизвестная ошибка'}`);
+                }
+            } catch (error) {
+                console.error('Ошибка запуска парсинга:', error);
+                alert('Ошибка при запуске парсинга');
+            }
+        });
+
+        // Поиск по Enter
+        document.getElementById('search-query').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                document.getElementById('search-channels-btn').click();
+            }
+        });
+
+        // Запуск парсинга для выбранных каналов
+        document.getElementById('parse-selected-channels-btn').addEventListener('click', async function() {
+            const checkedBoxes = document.querySelectorAll('#search-results-list input[type="checkbox"]:checked');
+            
+            if (checkedBoxes.length === 0) {
+                alert('Выберите каналы для парсинга');
+                return;
+            }
+            
+            const channelsToParse = Array.from(checkedBoxes).map(cb => {
+                const channelData = JSON.parse(cb.dataset.channelData);
+                return {
+                    id: channelData.id,
+                    name: channelData.title,
+                    username: channelData.username,
+                    access_hash: channelData.access_hash
+                };
+            });
+            
+            const parseDays = document.getElementById('search-results-parse-days').value;
+            const messageLimit = parseInt(document.getElementById('search-results-parse-limit').value) || 100;
+            
+            try {
+                const response = await fetch('/api/v1/parse/from-search', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        channels: channelsToParse,
+                        limit_per_channel: messageLimit,
+                        days_back: parseInt(parseDays)
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    alert(`Парсинг запущен для ${channelsToParse.length} каналов!\nЗадача ID: ${data.task_id}`);
+                    
+                    // Очищаем результаты поиска
+                    document.getElementById('search-results').style.display = 'none';
+                    document.getElementById('search-query').value = '';
+                    
+                    // Перезагружаем список каналов
+                    loadChannels();
+                } else {
+                    alert(`Ошибка запуска парсинга: ${data.error || 'Неизвестная ошибка'}`);
+                }
+            } catch (error) {
+                console.error('Ошибка запуска парсинга:', error);
+                alert('Ошибка при запуске парсинга');
+            }
+        });
+
+        // Обработка выбора каналов (упрощенная версия)
+        document.getElementById('channels-list').addEventListener('change', function(e) {
+            // Обработчик оставлен для совместимости, но функционал удален
+        });
+
+        // === Мониторинг задач ===
+        
+        // Контроль работоспособности системы
+        let autoRefreshInterval = null;
+        
+        // Проверка состояния системы
+        async function checkSystemHealth() {
+            const qdrantStatus = document.getElementById('qdrant-status');
+            const redisStatus = document.getElementById('redis-status');
+            const postgresStatus = document.getElementById('postgres-status');
+            
+            // Устанавливаем состояние "загрузка"
+            qdrantStatus.textContent = '⏳ Проверка...';
+            qdrantStatus.className = 'health-indicator loading';
+            redisStatus.textContent = '⏳ Проверка...';
+            redisStatus.className = 'health-indicator loading';
+            postgresStatus.textContent = '⏳ Проверка...';
+            postgresStatus.className = 'health-indicator loading';
+            
+            try {
+                // Проверяем Qdrant
+                try {
+                    const qdrantResponse = await fetch('/api/health/qdrant');
+                    const qdrantData = await qdrantResponse.json();
+                    if (qdrantResponse.ok && qdrantData.status === 'ok') {
+                        qdrantStatus.textContent = '✅ Работает';
+                        qdrantStatus.className = 'health-indicator ok';
+                    } else {
+                        qdrantStatus.textContent = '❌ Ошибка';
+                        qdrantStatus.className = 'health-indicator error';
+                    }
+                } catch (error) {
+                    qdrantStatus.textContent = '❌ Недоступен';
+                    qdrantStatus.className = 'health-indicator error';
+                }
+                
+                // Проверяем Redis
+                try {
+                    const redisResponse = await fetch('/api/health/redis');
+                    const redisData = await redisResponse.json();
+                    if (redisResponse.ok && redisData.status === 'ok') {
+                        redisStatus.textContent = '✅ Работает';
+                        redisStatus.className = 'health-indicator ok';
+                    } else {
+                        redisStatus.textContent = '❌ Ошибка';
+                        redisStatus.className = 'health-indicator error';
+                    }
+                } catch (error) {
+                    redisStatus.textContent = '❌ Недоступен';
+                    redisStatus.className = 'health-indicator error';
+                }
+                
+                // Проверяем PostgreSQL
+                try {
+                    const postgresResponse = await fetch('/api/health/postgres');
+                    const postgresData = await postgresResponse.json();
+                    if (postgresResponse.ok && postgresData.status === 'ok') {
+                        postgresStatus.textContent = '✅ Работает';
+                        postgresStatus.className = 'health-indicator ok';
+                    } else {
+                        postgresStatus.textContent = '❌ Ошибка';
+                        postgresStatus.className = 'health-indicator error';
+                    }
+                } catch (error) {
+                    postgresStatus.textContent = '❌ Недоступен';
+                    postgresStatus.className = 'health-indicator error';
+                }
+                
+            } catch (error) {
+                console.error('Ошибка проверки состояния системы:', error);
+            }
+        }
+        
+        // Обработчики кнопок
+        document.getElementById('check-health-btn').addEventListener('click', checkSystemHealth);
+        
+        document.getElementById('auto-refresh-btn').addEventListener('click', function() {
+            if (autoRefreshInterval) {
+                clearInterval(autoRefreshInterval);
+                autoRefreshInterval = null;
+                this.textContent = '🔄 Автообновление';
+                this.className = 'btn-primary';
+            } else {
+                autoRefreshInterval = setInterval(checkSystemHealth, 30000); // каждые 30 секунд
+                this.textContent = '⏹️ Остановить';
+                this.className = 'btn-warning';
+            }
+        });
+        
+        // Автоматическая проверка при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            checkSystemHealth();
+        });
+        
+        // Загрузка списка задач
+        async function loadTasks() {
+            try {
+                const response = await fetch('/api/v1/tasks/list');
+                const data = await response.json();
+                
+                const tbody = document.getElementById('tasks-table-body');
+                tbody.innerHTML = '';
+                
+                if (data.tasks && data.tasks.length > 0) {
+                    data.tasks.forEach(task => {
+                        const row = createTaskRow(task);
+                        tbody.appendChild(row);
+                    });
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #666;">Нет активных задач</td></tr>';
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки задач:', error);
+            }
+        }
+        
+        // Создание строки задачи
+        function createTaskRow(task) {
+            const row = document.createElement('tr');
+            row.id = `task-${task.task_id}`;
+            
+            const startTime = task.start_time ? new Date(task.start_time).toLocaleString() : '-';
+            const duration = task.duration ? formatDuration(task.duration) : '-';
+            
+            row.innerHTML = `
+                <td class="task-id">${task.task_id}</td>
+                <td><span class="task-status ${task.status}">${getStatusText(task.status)}</span></td>
+                <td class="progress-cell">${createProgressBar(task.progress)}</td>
+                <td>${startTime}</td>
+                <td>${duration}</td>
+                <td class="task-controls">
+                    <button class="btn-small btn-info" onclick="showTaskDetails('${task.task_id}')">Детали</button>
+                    ${task.status === 'running' ? `<button class="btn-small btn-danger" onclick="cancelTask('${task.task_id}')">Отмена</button>` : ''}
+                </td>
+            `;
+            
+            return row;
+        }
+        
+        // Создание прогресс-бара
+        function createProgressBar(progress) {
+            if (!progress || typeof progress !== 'object') {
+                return '<div class="progress-container"><div class="progress-stage">Нет данных</div></div>';
+            }
+            
+            const percentage = progress.percentage || 0;
+            const stage = progress.stage || 'Обработка...';
+            const details = progress.details || '';
+            
+            return `
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: ${percentage}%"></div>
+                        <div class="progress-text">${percentage}%</div>
+                    </div>
+                    <div class="progress-stage">${stage}</div>
+                    ${details ? `<div class="progress-details">${details}</div>` : ''}
+                </div>
+            `;
+        }
+        
+        // Получение текста статуса
+        function getStatusText(status) {
+            const statusMap = {
+                'queued': 'В очереди',
+                'running': 'Выполняется',
+                'completed': 'Завершено',
+                'failed': 'Ошибка',
+                'cancelled': 'Отменено'
+            };
+            return statusMap[status] || status;
+        }
+        
+        // Форматирование длительности
+        function formatDuration(seconds) {
+            if (!seconds) return '-';
+            
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const secs = Math.floor(seconds % 60);
+            
+            if (hours > 0) {
+                return `${hours}ч ${minutes}м ${secs}с`;
+            } else if (minutes > 0) {
+                return `${minutes}м ${secs}с`;
+            } else {
+                return `${secs}с`;
+            }
+        }
+        
+        // Показать детали задачи
+        function showTaskDetails(taskId) {
+            // Здесь можно добавить модальное окно с детальной информацией
+            alert(`Детали задачи ${taskId} - функция в разработке`);
+        }
+        
+        // Отмена задачи
+        async function cancelTask(taskId) {
+            if (!confirm(`Отменить задачу ${taskId}?`)) {
+                return;
+            }
+            
+            try {
+                // Здесь должен быть API для отмены задачи
+                alert('Функция отмены задачи в разработке');
+            } catch (error) {
+                console.error('Ошибка отмены задачи:', error);
+                alert('Ошибка отмены задачи');
+            }
+        }
+        
+        // Очистка завершенных задач
+        document.getElementById('clear-completed-btn').addEventListener('click', async function() {
+            if (!confirm('Очистить все завершенные задачи?')) {
+                return;
+            }
+            
+            try {
+                // Здесь должен быть API для очистки задач
+                alert('Функция очистки задач в разработке');
+                loadTasks();
+            } catch (error) {
+                console.error('Ошибка очистки задач:', error);
+                alert('Ошибка очистки задач');
+            }
+        });
+        
+        // Обновление задач
+        document.getElementById('refresh-tasks-btn').addEventListener('click', loadTasks);
+        
+        // === Логи ===
+        
+        // Загрузка логов
+        async function loadLogs() {
+            try {
+                const taskFilter = document.getElementById('task-filter').value;
+                const limit = document.getElementById('logs-limit').value;
+                
+                let url = `/api/v1/logs/progress?limit=${limit}`;
+                if (taskFilter) {
+                    url += `&task_id=${taskFilter}`;
+                }
+                
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                const container = document.getElementById('logs-container');
+                container.innerHTML = '';
+                
+                if (data.logs && data.logs.length > 0) {
+                    data.logs.forEach(log => {
+                        const logEntry = createLogEntry(log);
+                        container.appendChild(logEntry);
+                    });
+                } else {
+                    container.innerHTML = '<div style="text-align: center; color: #666; padding: 20px;">Нет логов</div>';
+                }
+                
+                // Прокрутка к последним логам
+                container.scrollTop = container.scrollHeight;
+            } catch (error) {
+                console.error('Ошибка загрузки логов:', error);
+            }
+        }
+        
+        // Создание записи лога
+        function createLogEntry(log) {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            
+            if (log.level === 'ERROR') {
+                entry.classList.add('error');
+            } else if (log.level === 'SUCCESS') {
+                entry.classList.add('success');
+            }
+            
+            const timestamp = log.timestamp ? new Date(log.timestamp).toLocaleString() : '-';
+            
+            entry.innerHTML = `
+                <div class="log-timestamp">${timestamp}</div>
+                <div class="log-message">${log.message || log.text || 'Нет сообщения'}</div>
+            `;
+            
+            return entry;
+        }
+        
+        // Обновление логов
+        document.getElementById('refresh-logs-btn').addEventListener('click', loadLogs);
+        
+        // Фильтрация логов по задаче
+        document.getElementById('task-filter').addEventListener('input', function() {
+            clearTimeout(this.timeout);
+            this.timeout = setTimeout(() => {
+                loadLogs();
+            }, 500);
+        });
+        
+        // Изменение лимита логов
+        document.getElementById('logs-limit').addEventListener('change', loadLogs);
+        
+        // === Управление сессией Telegram ===
+        
+        let sessionState = {
+            apiId: '',
+            apiHash: '',
+            phone: '',
+            phoneCodeHash: '',
+            currentStep: 0
+        };
+        
+        // Проверка статуса сессии
+        async function checkSessionStatus() {
+            try {
+                // Проверяем существование файла сессии
+                const response = await fetch('/api/session/status');
+                const data = await response.json();
+                
+                if (response.ok && data.exists) {
+                    updateSessionStatus(true, data.user);
+                } else {
+                    updateSessionStatus(false);
+                }
+            } catch (error) {
+                console.error('Ошибка проверки статуса сессии:', error);
+                updateSessionStatus(false);
+            }
+        }
+        
+        // Обновление отображения статуса сессии
+        function updateSessionStatus(isActive, userInfo = null) {
+            const statusIcon = document.getElementById('session-status-icon');
+            const statusText = document.getElementById('session-status-text');
+            const sessionDetails = document.getElementById('session-details');
+            const testBtn = document.getElementById('test-session-btn');
+            
+            if (isActive && userInfo) {
+                statusIcon.textContent = '✅';
+                statusText.textContent = 'Сессия активна';
+                sessionDetails.style.display = 'block';
+                document.getElementById('session-user-name').textContent = userInfo.first_name || '-';
+                document.getElementById('session-user-phone').textContent = userInfo.phone_number || '-';
+                document.getElementById('session-user-username').textContent = userInfo.username ? '@' + userInfo.username : '-';
+                testBtn.style.display = 'inline-block';
+            } else {
+                statusIcon.textContent = '❌';
+                statusText.textContent = 'Сессия не настроена';
+                sessionDetails.style.display = 'none';
+                testBtn.style.display = 'none';
+            }
+        }
+        
+        // Открытие модального окна сессии
+        document.getElementById('setup-session-btn').addEventListener('click', function() {
+            document.getElementById('session-modal').style.display = 'flex';
+            resetSessionModal();
+        });
+        
+        // Закрытие модального окна
+        function closeSessionModal() {
+            document.getElementById('session-modal').style.display = 'none';
+            resetSessionModal();
+        }
+        
+        // Сброс модального окна
+        function resetSessionModal() {
+            sessionState = { apiId: '', apiHash: '', phone: '', phoneCodeHash: '', currentStep: 0 };
+            
+            // Показываем только нулевой шаг (настройки API)
+            document.getElementById('session-step-0').style.display = 'block';
+            document.getElementById('session-step-1').style.display = 'none';
+            document.getElementById('session-step-2').style.display = 'none';
+            document.getElementById('session-step-3').style.display = 'none';
+            document.getElementById('session-result').style.display = 'none';
+            
+            // Очищаем поля
+            document.getElementById('modal-api-id').value = '';
+            document.getElementById('modal-api-hash').value = '';
+            document.getElementById('modal-phone-number').value = '';
+            document.getElementById('session-code').value = '';
+            document.getElementById('session-password').value = '';
+        }
+        
+        // Сохранение настроек API
+        document.getElementById('save-api-settings-btn').addEventListener('click', async function() {
+            const apiId = document.getElementById('modal-api-id').value.trim();
+            const apiHash = document.getElementById('modal-api-hash').value.trim();
+            const phone = document.getElementById('modal-phone-number').value.trim();
+            
+            if (!apiId || !apiHash || !phone) {
+                alert('Заполните все поля');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        api_id: apiId,
+                        api_hash: apiHash,
+                        phone_number: phone
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    // Сохраняем данные в состояние
+                    sessionState.apiId = apiId;
+                    sessionState.apiHash = apiHash;
+                    sessionState.phone = phone;
+                    
+                    // Переходим к шагу 1
+                    document.getElementById('session-step-0').style.display = 'none';
+                    document.getElementById('session-step-1').style.display = 'block';
+                    document.getElementById('display-phone').textContent = phone;
+                    sessionState.currentStep = 1;
+                } else {
+                    alert('Ошибка сохранения настроек: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка сохранения настроек:', error);
+                alert('Ошибка сохранения настроек');
+            }
+        });
+        
+        // Отправка номера телефона
+        document.getElementById('send-code-btn').addEventListener('click', async function() {
+            try {
+                const response = await fetch('/api/session/send-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phone: sessionState.phone })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    sessionState.phoneCodeHash = data.phone_code_hash;
+                    
+                    // Переходим к шагу 2
+                    document.getElementById('session-step-1').style.display = 'none';
+                    document.getElementById('session-step-2').style.display = 'block';
+                    sessionState.currentStep = 2;
+                } else {
+                    alert('Ошибка отправки кода: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка отправки кода:', error);
+                alert('Ошибка отправки кода');
+            }
+        });
+        
+        // Подтверждение кода
+        document.getElementById('verify-code-btn').addEventListener('click', async function() {
+            const code = document.getElementById('session-code').value.trim();
+            
+            if (!code) {
+                alert('Введите код подтверждения');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/session/verify-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        phone: sessionState.phone,
+                        code: code,
+                        phone_code_hash: sessionState.phoneCodeHash
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    if (data.requires_password) {
+                        // Нужен пароль 2FA
+                        document.getElementById('session-step-2').style.display = 'none';
+                        document.getElementById('session-step-3').style.display = 'block';
+                        sessionState.currentStep = 3;
+                    } else {
+                        // Сессия создана успешно
+                        showSessionResult(true);
+                    }
+                } else {
+                    alert('Ошибка подтверждения кода: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка подтверждения кода:', error);
+                alert('Ошибка подтверждения кода');
+            }
+        });
+        
+        // Подтверждение пароля 2FA
+        document.getElementById('verify-password-btn').addEventListener('click', async function() {
+            const password = document.getElementById('session-password').value.trim();
+            
+            if (!password) {
+                alert('Введите пароль двухфакторной аутентификации');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/session/verify-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        phone: sessionState.phone,
+                        password: password,
+                        phone_code_hash: sessionState.phoneCodeHash
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showSessionResult(true);
+                } else {
+                    alert('Ошибка подтверждения пароля: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка подтверждения пароля:', error);
+                alert('Ошибка подтверждения пароля');
+            }
+        });
+        
+        // Повторная отправка кода
+        document.getElementById('resend-code-btn').addEventListener('click', async function() {
+            try {
+                const response = await fetch('/api/session/send-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phone: sessionState.phone })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    sessionState.phoneCodeHash = data.phone_code_hash;
+                    alert('Код отправлен повторно');
+                } else {
+                    alert('Ошибка повторной отправки: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка повторной отправки:', error);
+                alert('Ошибка повторной отправки');
+            }
+        });
+        
+        // Показать результат
+        function showSessionResult(success) {
+            document.getElementById('session-step-0').style.display = 'none';
+            document.getElementById('session-step-1').style.display = 'none';
+            document.getElementById('session-step-2').style.display = 'none';
+            document.getElementById('session-step-3').style.display = 'none';
+            document.getElementById('session-result').style.display = 'block';
+            
+            if (success) {
+                document.getElementById('session-success').style.display = 'block';
+                document.getElementById('session-error').style.display = 'none';
+                
+                // Обновляем статус сессии
+                setTimeout(() => {
+                    checkSessionStatus();
+                    closeSessionModal();
+                }, 2000);
+            } else {
+                document.getElementById('session-success').style.display = 'none';
+                document.getElementById('session-error').style.display = 'block';
+            }
+        }
+        
+        // Закрытие модального окна при клике вне его
+        window.addEventListener('click', function(event) {
+            const modal = document.getElementById('session-modal');
+            if (event.target === modal) {
+                closeSessionModal();
+            }
+        });
+    </script>
+</body>
+</html>

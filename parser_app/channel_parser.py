@@ -126,9 +126,10 @@ class ChannelParser:
         return None
 
     async def parse_channel_complete(
-        self, channel_identifier: Union[int, str], limit: int = None
+        self, channel_identifier: Union[int, str], limit: int = None, days_back: int = 0
     ) -> Dict:
         logger.info(f"🚀 Старт parse_channel_complete({channel_identifier})")
+        logger.info(f"   📅 Период парсинга: {days_back if days_back > 0 else 'за все время'}")
         chat = await self.get_channel_info(channel_identifier)
         if not chat:
             return {"success": False, "error": f"{channel_identifier} not found"}
@@ -136,7 +137,7 @@ class ChannelParser:
         # Дальше логика парсинга сообщений:
         messages = []
         counter = 0
-        async for msg in self._iter_messages(chat, limit):
+        async for msg in self._iter_messages(chat, limit, days_back):
             messages.append(msg)
             counter += 1
         return {
@@ -146,7 +147,15 @@ class ChannelParser:
             "messages": messages,
         }
 
-    async def _iter_messages(self, chat: Chat, limit: int = None) -> AsyncGenerator[Message, None]:
+    async def _iter_messages(self, chat: Chat, limit: int = None, days_back: int = 0) -> AsyncGenerator[Message, None]:
         client = await self.client_manager.get_client()
-        async for message in client.get_chat_history(chat.id, limit=limit):
+        
+        # Если указан период парсинга, вычисляем дату начала
+        offset_date = None
+        if days_back > 0:
+            from datetime import datetime, timedelta
+            offset_date = datetime.now() - timedelta(days=days_back)
+            logger.info(f"   📅 Парсинг сообщений с {offset_date.strftime('%Y-%m-%d %H:%M:%S')}")
+        
+        async for message in client.get_chat_history(chat.id, limit=limit, offset_date=offset_date):
             yield message

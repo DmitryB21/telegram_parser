@@ -1,5 +1,5 @@
 """
-Модуль для семантической дедупликации и агрегации событий
+Модуль для семантической кластеризации и группировки событий
 """
 
 import asyncio
@@ -14,11 +14,11 @@ from pro_mode.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
 
-class DeduplicationService:
-    """Сервис для дедупликации и создания событий"""
+class SemanticClusteringService:
+    """Сервис для семантической кластеризации и группировки событий"""
     
     def __init__(self):
-        self.similarity_threshold = 0.75  # Порог схожести для объединения в кластер (снижен для лучшей дедупликации)
+        self.similarity_threshold = 0.75  # Порог схожести для объединения в кластер
         self.max_cluster_age_days = 7  # Максимальный возраст кластера для добавления новых сообщений
         self.min_cluster_size = 2  # Минимальный размер кластера для сохранения
     
@@ -66,14 +66,30 @@ class DeduplicationService:
                         cluster_id = existing
                     except Exception:
                         cluster_id = None
+                
                 if cluster_id:
+                    # Проверяем, не слишком ли большой кластер (предотвращаем раздувание)
+                    config = get_config()
+                    conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+                    cluster_size = await conn.fetchval("""
+                        SELECT COUNT(*) FROM cluster_messages WHERE cluster_id = $1
+                    """, cluster_id)
+                    await conn.close()
+                    
+                    # Если кластер слишком большой, создаём новый
+                    if cluster_size > 50:
+                        logger.info(f"Кластер {cluster_id} слишком большой ({cluster_size} сообщений), создаём новый для сообщения {message_id}")
+                        cluster_id = await self._create_new_cluster(message_id, text, channel_id, published_at)
+                        logger.info(f"Создан новый кластер {cluster_id} для сообщения {message_id}")
+                        return cluster_id
+                    
                     # Добавляем к найденному кластеру
                     await self._add_message_to_cluster(message_id, cluster_id, similar_messages[0]['score'])
-                    logger.info(f"Сообщение {message_id} добавлено к кластеру {cluster_id}")
+                    logger.info(f"Сообщение {message_id} добавлено к кластеру {cluster_id} (size={cluster_size+1})")
                     return cluster_id
-                # Если кластер всё равно не найден — создаём новый
+                
                 cluster_id = await self._create_new_cluster(message_id, text, channel_id, published_at)
-                logger.info(f"Создан новый кластер {cluster_id} (payload без cluster_id) для сообщения {message_id}")
+                logger.info(f"Создан новый кластер {cluster_id} для сообщения {message_id}")
                 return cluster_id
             else:
                 # Создаем новый кластер
@@ -120,7 +136,7 @@ class DeduplicationService:
             cluster_id = str(uuid.uuid4())
             
             # Генерируем заголовок события (пока простое извлечение ключевых слов)
-            title = await self._generate_event_title(text)
+            title = await self._generate_event_title(text, cluster_id)
             
             # Создаем кластер в БД
             await conn.execute("""
@@ -242,6 +258,7 @@ class DeduplicationService:
             
             # Обновляем статистику кластера только если действительно вставили новую связь
             if insert_result and insert_result.endswith(" 1"):
+                # Обновляем статистику
                 await conn.execute("""
                     UPDATE dedup_clusters 
                     SET stats = jsonb_set(
@@ -251,6 +268,45 @@ class DeduplicationService:
                     updated_at = NOW()
                     WHERE cluster_id = $1
                 """, cluster_id)
+                
+                # Обновляем заголовок кластера на основе TF-IDF всех сообщений
+                try:
+                    new_title = await self._generate_event_title("", cluster_id)
+                    await conn.execute("""
+                        UPDATE dedup_clusters 
+                        SET title = $1, updated_at = NOW()
+                        WHERE cluster_id = $2
+                    """, new_title, cluster_id)
+                except Exception as e:
+                    logger.error(f"Ошибка обновления заголовка кластера: {e}")
+                
+                # ВАЖНО: Обновляем payload в Qdrant с новым cluster_id
+                try:
+                    # Получаем данные сообщения для обновления payload
+                    message_data = await conn.fetchrow("""
+                        SELECT m.text_content, m.channel_id, m.published_at
+                        FROM messages m
+                        WHERE m.id = $1
+                    """, message_id)
+                    
+                    if message_data:
+                        # Генерируем эмбеддинг
+                        embedding = await embedding_service.provider.get_embedding(message_data['text_content'])
+                        
+                        # Обновляем payload в Qdrant с правильным cluster_id
+                        payload = {
+                            'message_id': message_id,
+                            'channel_id': message_data['channel_id'],
+                            'date': message_data['published_at'].isoformat(),
+                            'cluster_id': cluster_id,
+                            'text_preview': message_data['text_content'][:200] + "..." if len(message_data['text_content']) > 200 else message_data['text_content']
+                        }
+                        
+                        await embedding_service.qdrant.upsert_embedding(message_id, embedding, payload)
+                        logger.debug(f"Обновлен payload в Qdrant для сообщения {message_id} с cluster_id {cluster_id}")
+                        
+                except Exception as e:
+                    logger.error(f"Ошибка обновления payload в Qdrant для сообщения {message_id}: {e}")
             
             await conn.close()
             
@@ -258,12 +314,114 @@ class DeduplicationService:
             logger.error(f"Ошибка добавления сообщения к кластеру: {e}")
             raise
     
-    async def _generate_event_title(self, text: str) -> str:
-        """Генерировать заголовок события (пока простое извлечение)"""
-        # TODO: Интеграция с LLM для генерации заголовков
-        # Пока простое извлечение первых слов
-        words = text.split()[:8]
-        return " ".join(words) + ("..." if len(text.split()) > 8 else "")
+    async def _generate_event_title(self, text: str, cluster_id: str = None) -> str:
+        """Генерировать заголовок события на основе TF-IDF"""
+        try:
+            import re
+            from collections import Counter
+            from math import log
+            
+            # Получаем тексты всех сообщений в кластере
+            texts = [text]
+            if cluster_id:
+                try:
+                    config = get_config()
+                    conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+                    cluster_texts = await conn.fetch("""
+                        SELECT m.text_content
+                        FROM cluster_messages cm
+                        JOIN messages m ON cm.message_id = m.id
+                        WHERE cm.cluster_id = $1 AND m.text_content IS NOT NULL
+                    """, cluster_id)
+                    if cluster_texts:
+                        texts = [row['text_content'] for row in cluster_texts]
+                    await conn.close()
+                except Exception as e:
+                    logger.error(f"Ошибка получения текстов кластера: {e}")
+            
+            # Токенизация с удалением стоп-слов
+            def tokenize(text):
+                # Удаляем URL, email, mentions
+                text = re.sub(r'https?://\S+|www\.\S+', '', text)
+                text = re.sub(r'\S+@\S+', '', text)
+                text = re.sub(r'@\S+', '', text)
+                # Оставляем только слова (русские и латинские)
+                words = re.findall(r'\b[а-яёА-ЯЁa-zA-Z]{3,}\b', text.lower())
+                return words
+            
+            # Список стоп-слов (русские и английские)
+            stop_words = set([
+                'это', 'как', 'что', 'для', 'был', 'была', 'было', 'были',
+                'или', 'вот', 'все', 'быть', 'него', 'неё', 'его', 'её',
+                'под', 'про', 'от', 'до', 'на', 'в', 'к', 'за', 'из', 'по',
+                'the', 'is', 'are', 'was', 'were', 'be', 'been', 'have', 'has',
+                'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should',
+                'this', 'that', 'these', 'those', 'from', 'with', 'about', 'into',
+                'very', 'only', 'more', 'most', 'some', 'any', 'each', 'both',
+                'such', 'than', 'then', 'also', 'when', 'they', 'them', 'their'
+            ])
+            
+            # Собираем все слова из документов
+            all_words = []
+            word_freq_per_doc = []
+            for doc in texts:
+                words = tokenize(doc)
+                words = [w for w in words if len(w) > 3 and w not in stop_words]
+                all_words.extend(words)
+                word_freq_per_doc.append(Counter(words))
+            
+            if not all_words:
+                return text.split()[:4] if len(text.split()) >= 4 else text[:100]
+            
+            # Вычисляем TF-IDF для каждого слова по всем документам кластера
+            total_docs = len(texts)
+            tf_idf_scores = {}
+            
+            # Создаем общий счетчик всех слов во всех документах
+            total_word_freq = Counter()
+            for word_freq in word_freq_per_doc:
+                total_word_freq += word_freq
+            
+            total_words_count = sum(total_word_freq.values())
+            
+            for word in set(all_words):
+                # TF: общая частота слова во всех документах / общее количество слов во всех документах
+                if total_word_freq.get(word):
+                    tf = total_word_freq[word] / total_words_count if total_words_count > 0 else 0
+                else:
+                    tf = 0
+                
+                # IDF: log(общее количество документов / количество документов со словом)
+                docs_with_word = sum(1 for freq in word_freq_per_doc if word in freq)
+                idf = log(total_docs / (docs_with_word + 1)) if docs_with_word > 0 else 0
+                
+                # TF-IDF = TF * IDF
+                tf_idf_scores[word] = tf * idf
+            
+            # Сортируем слова по TF-IDF и берем топ-4
+            top_words = sorted(tf_idf_scores.items(), key=lambda x: x[1], reverse=True)[:4]
+            
+            # Формируем заголовок
+            if top_words:
+                title_words = [word for word, _ in top_words if len(word) > 3]
+                if title_words:
+                    title = ' '.join(title_words)
+                    return title.capitalize()
+            
+            # Fallback: первые 4 значимых слова
+            words = tokenize(text)
+            words = [w for w in words if len(w) > 3 and w not in stop_words][:4]
+            if words:
+                return ' '.join(words).capitalize()
+            
+            # Если ничего не получилось - берем первые слова
+            return ' '.join(text.split()[:4]) if len(text.split()) >= 4 else text[:100]
+            
+        except Exception as e:
+            logger.error(f"Ошибка генерации заголовка через TF-IDF: {e}")
+            # Fallback на простой метод
+            words = text.split()[:4]
+            return " ".join(words) + ("..." if len(text.split()) > 4 else "")
     
     async def get_event_clusters(self, limit: int = 20, offset: int = 0, 
                                filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -510,7 +668,7 @@ class DeduplicationService:
             # Очищаем Qdrant коллекцию
             try:
                 await embedding_service.qdrant.delete_collection("telegram_messages")
-                await embedding_service.qdrant.create_collection(1024)  # 1024 - размер вектора sbert_large_nlu_ru
+                await embedding_service.qdrant.create_collection(1024)  # 1024 - правильная размерность sbert_large_nlu_ru
                 logger.info("Qdrant коллекция очищена и пересоздана")
             except Exception as e:
                 logger.warning(f"Не удалось очистить Qdrant коллекцию: {e}")
@@ -563,5 +721,6 @@ class DeduplicationService:
             logger.error(f"Ошибка переобработки сообщений: {e}")
             return {'processed': 0, 'clustered': 0, 'deleted_singles': 0}
 
-# Глобальный экземпляр сервиса
-deduplication_service = DeduplicationService()
+# Глобальный экземпляр сервиса (для обратной совместимости сохраняем старое имя)
+deduplication_service = SemanticClusteringService()
+clustering_service = SemanticClusteringService()  # Новое имя для использования в коде

@@ -24,6 +24,16 @@
         .btn-secondary { background: #f3f4f6; color: #374151; }
         .input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; }
         .select { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; background: #fff; }
+        
+        /* Стили для режима "Показать по темам" */
+        .topic-view-mode { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+        .topic-tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .topic-tab { padding: 8px 16px; border: 2px solid #e5e7eb; border-radius: 8px; background: #fff; cursor: pointer; transition: all 0.2s; font-size: 14px; white-space: nowrap; }
+        .topic-tab:hover { border-color: #2563eb; background: #f0f7ff; }
+        .topic-tab.active { border-color: #2563eb; background: #2563eb; color: #fff; font-weight: 600; }
+        .checkbox-wrapper { display: flex; align-items: center; gap: 8px; }
+        .checkbox-wrapper input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+        .checkbox-wrapper label { cursor: pointer; user-select: none; }
     </style>
 </head>
 <body>
@@ -55,11 +65,20 @@
                         <option value="week">Неделя</option>
                         <option value="month">Месяц</option>
                     </select>
-                    <label>Тема:</label>
-                    <select id="topic-filter" class="select">
-                        <option value="">Все темы</option>
-                    </select>
                     <button class="btn btn-primary" onclick="loadFeed()">Обновить</button>
+                </div>
+            </div>
+
+            <!-- Режим просмотра по темам -->
+            <div class="filters">
+                <div class="topic-view-mode">
+                    <div class="checkbox-wrapper">
+                        <input type="checkbox" id="show-by-topics" onchange="toggleTopicViewMode()">
+                        <label for="show-by-topics">📋 Показать по темам</label>
+                    </div>
+                    <div id="topic-tabs-container" class="topic-tabs" style="display: none;">
+                        <!-- Табы будут добавлены динамически -->
+                    </div>
                 </div>
             </div>
 
@@ -73,6 +92,8 @@
     <script>
         let allTopics = [];
         let currentFilters = {};
+        let activeTopicTab = null;
+        let topicViewMode = false;
 
         async function loadTopics() {
             try {
@@ -80,16 +101,74 @@
                 const data = await res.json();
                 allTopics = data.topics || [];
                 
-                const select = document.getElementById('topic-filter');
-                select.innerHTML = '<option value="">Все темы</option>';
-                allTopics.forEach(topic => {
-                    const option = document.createElement('option');
-                    option.value = topic.id;
-                    option.textContent = topic.name;
-                    select.appendChild(option);
-                });
+                // Строим табы для режима "Показать по темам"
+                buildTopicTabs();
             } catch (e) {
                 console.error('Ошибка загрузки тем:', e);
+            }
+        }
+        
+        function buildTopicTabs() {
+            const container = document.getElementById('topic-tabs-container');
+            if (!container) return;
+            
+            container.innerHTML = '';
+            
+            // Добавляем таб "Все темы"
+            const allTab = document.createElement('div');
+            allTab.className = 'topic-tab active';
+            allTab.textContent = '📰 Все темы';
+            allTab.onclick = () => selectTopicTab(null, allTab);
+            container.appendChild(allTab);
+            activeTopicTab = allTab;
+            
+            // Добавляем табы для каждой темы
+            allTopics.forEach(topic => {
+                const tab = document.createElement('div');
+                tab.className = 'topic-tab';
+                tab.textContent = topic.name;
+                tab.dataset.topicId = topic.id;
+                tab.onclick = () => selectTopicTab(topic.id, tab);
+                container.appendChild(tab);
+            });
+        }
+        
+        function selectTopicTab(topicId, tabElement) {
+            // Убираем активность со всех табов
+            document.querySelectorAll('.topic-tab').forEach(t => t.classList.remove('active'));
+            
+            // Делаем выбранный таб активным
+            tabElement.classList.add('active');
+            activeTopicTab = tabElement;
+            
+            // Загружаем feed с выбранной темой
+            currentFilters.topic_id = topicId;
+            loadFeed();
+        }
+        
+        // Инициализация при загрузке
+        function initTopicViewMode() {
+            const checkbox = document.getElementById('show-by-topics');
+            if (checkbox && checkbox.checked) {
+                toggleTopicViewMode();
+            }
+        }
+        
+        function toggleTopicViewMode() {
+            const checkbox = document.getElementById('show-by-topics');
+            const tabsContainer = document.getElementById('topic-tabs-container');
+            const filtersSection = document.querySelector('.filters:first-of-type'); // Первая секция фильтров
+            
+            topicViewMode = checkbox.checked;
+            
+            if (topicViewMode) {
+                tabsContainer.style.display = 'flex';
+                if (filtersSection) filtersSection.style.display = 'none'; // Скрываем старые фильтры
+            } else {
+                tabsContainer.style.display = 'none';
+                if (filtersSection) filtersSection.style.display = 'block'; // Показываем старые фильтры
+                currentFilters = {};
+                loadFeed();
             }
         }
 
@@ -98,10 +177,38 @@
                 const container = document.getElementById('events-container');
                 container.innerHTML = '<div class="loading">Загрузка событий...</div>';
 
-                // Собираем фильтры
+                // Если режим "Показать по темам" включен и выбрана тема (не "Все темы")
+                if (topicViewMode && currentFilters.topic_id !== undefined && currentFilters.topic_id !== null) {
+                    // Загружаем сообщения по выбранной теме
+                    const res = await fetch(`/pro/api/messages/by-topic?topic_id=${currentFilters.topic_id}&limit=50`);
+                    const data = await res.json();
+                    
+                    if (data.messages && data.messages.length > 0) {
+                        container.innerHTML = '';
+                        data.messages.forEach(msg => {
+                            const messageCard = document.createElement('div');
+                            messageCard.className = 'event-card';
+                            
+                            const date = msg.published_at ? new Date(msg.published_at).toLocaleString('ru-RU') : 'Дата неизвестна';
+                            
+                            messageCard.innerHTML = `
+                                <div class="event-title">📨 Сообщение #${msg.message_id}</div>
+                                <div class="event-meta">${date} • Канал: ${msg.channel_name} • Уверенность: ${(msg.score * 100).toFixed(1)}%</div>
+                                <div class="event-summary">${msg.text}</div>
+                            `;
+                            container.appendChild(messageCard);
+                        });
+                    } else {
+                        container.innerHTML = '<div class="error">Сообщений по этой теме не найдено. Попробуйте запустить классификацию на дашборде.</div>';
+                    }
+                    return;
+                }
+                
+                // Если режим "Показать по темам" включен, но выбрана "Все темы" или режим выключен - показываем обычные кластеры
+
+                // Обычная загрузка событий (кластеров)
                 const filters = {};
                 const dateFilter = document.getElementById('date-filter').value;
-                const topicFilter = document.getElementById('topic-filter').value;
 
                 if (dateFilter) {
                     const now = new Date();
@@ -112,10 +219,6 @@
                     } else if (dateFilter === 'month') {
                         filters.date_from = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
                     }
-                }
-
-                if (topicFilter) {
-                    filters.topic_id = parseInt(topicFilter);
                 }
 
                 // Загружаем события
@@ -166,8 +269,10 @@
 
         // Инициализация
         document.addEventListener('DOMContentLoaded', function() {
-            loadTopics();
-            loadFeed();
+            loadTopics().then(() => {
+                loadFeed();
+                initTopicViewMode();
+            });
         });
     </script>
 </body>

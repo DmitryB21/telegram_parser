@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pro-режим - Нейро-ассистент для аналитики новостей</title>
-    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}?v=2.0">
-    <link rel="stylesheet" href="{{ url_for('send_static', path='pro-style.css') }}?v=2.0">
+    <link rel="stylesheet" href="{{ url_for('send_static', path='style.css') }}?v=2.1">
+    <link rel="stylesheet" href="{{ url_for('send_static', path='pro-style.css') }}?v=2.1">
     <style>
         /* Принудительное исправление отображения статистики */
         .stats-grid {
@@ -99,6 +99,44 @@
             color: #888;
         }
         
+        /* Стили для чекбоксов тем и каналов */
+        .topics-checkboxes {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px;
+            max-height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            background: #f9f9f9;
+        }
+        
+        .topic-checkbox {
+            display: flex;
+            align-items: center;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background: white;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        
+        .topic-checkbox:hover {
+            background-color: #f0f0f0;
+        }
+        
+        .topic-checkbox input[type="checkbox"] {
+            margin-right: 8px;
+            cursor: pointer;
+        }
+        
+        .topic-label {
+            font-size: 14px;
+            cursor: pointer;
+        }
+        
         .topic-actions {
             margin-left: 10px;
         }
@@ -182,6 +220,304 @@
             flex-shrink: 0;
             margin-left: 10px;
         }
+        
+        .parser-link {
+            background: linear-gradient(135deg, #ff6b6b, #ee5a24) !important;
+            color: white !important;
+            font-weight: 600 !important;
+            border-radius: 8px !important;
+            padding: 8px 16px !important;
+            margin-left: 10px !important;
+        }
+        
+        .parser-link:hover {
+            background: linear-gradient(135deg, #ee5a24, #ff6b6b) !important;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(255, 107, 107, 0.3);
+        }
+        
+        /* Стили для модального окна индексации */
+        .indexing-modal-content {
+            max-width: 900px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        .indexing-settings {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .settings-section {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .settings-section h4 {
+            margin: 0 0 15px 0;
+            color: #495057;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #495057;
+        }
+        
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        .form-group input[readonly] {
+            background-color: #e9ecef;
+            color: #6c757d;
+        }
+        
+        .form-help {
+            font-size: 12px;
+            color: #6c757d;
+            margin-top: 5px;
+            display: block;
+        }
+        
+        .indexing-controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        
+        .indexing-progress {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .progress-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        
+        .progress-header h4 {
+            margin: 0;
+            color: #495057;
+        }
+        
+        .progress-stats {
+            font-weight: 600;
+            color: #007bff;
+        }
+        
+        .progress-bar-container {
+            margin-bottom: 15px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #007bff, #0056b3);
+            transition: width 0.3s ease;
+            border-radius: 10px;
+        }
+        
+        .progress-details {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+        }
+        
+        .detail-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 10px;
+            background: white;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+        }
+        
+        .detail-item .label {
+            font-weight: 500;
+            color: #495057;
+        }
+        
+        .detail-item span:last-child {
+            color: #007bff;
+            font-weight: 600;
+        }
+        
+        .indexing-logs {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .indexing-logs h4 {
+            margin: 0 0 15px 0;
+            color: #495057;
+        }
+        
+        .logs-container {
+            max-height: 300px;
+            overflow-y: auto;
+            background: #212529;
+            color: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        
+        .log-entry {
+            margin-bottom: 5px;
+            padding: 2px 0;
+        }
+        
+        .log-entry.info {
+            color: #17a2b8;
+        }
+        
+        .log-entry.success {
+            color: #28a745;
+        }
+        
+        .log-entry.warning {
+            color: #ffc107;
+        }
+        
+        .log-entry.error {
+            color: #dc3545;
+        }
+        
+        .logs-controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        .btn-primary, .btn-secondary, .btn-danger {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+        
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #0056b3;
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: #545b62;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        
+        /* Стили для последних событий */
+        .events-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        
+        .events-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .event-item {
+            background: #f8f9fa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 12px;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        
+        .event-item:hover {
+            background: #e9ecef;
+            border-color: #007bff;
+            transform: translateX(5px);
+        }
+        
+        .event-title {
+            font-weight: 600;
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        
+        .event-meta {
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+        
+        .error {
+            color: #dc3545;
+            text-align: center;
+            padding: 20px;
+        }
     </style>
 </head>
 <body>
@@ -198,7 +534,7 @@
                 <a href="/pro/search" class="nav-link">🔍 Поиск</a>
                 <a href="/pro/trends" class="nav-link">📈 Тренды</a>
                 <a href="/pro/onboarding" class="nav-link">⚙️ Настройки</a>
-                <a href="/" class="nav-link back-link">← Назад к основному</a>
+                <a href="/parser/" class="nav-link parser-link">📡 Управление парсером</a>
             </div>
         </nav>
 
@@ -248,6 +584,18 @@
                 <div class="actions-card">
                     <h3>⚡ Быстрые действия</h3>
                     <div class="action-buttons">
+                        <button class="action-btn" onclick="window.location.href='/parser/'">
+                            📡 Управление парсером
+                        </button>
+                        <button class="action-btn" onclick="showIndexingModal()">
+                            ⚙️ Индексация
+                        </button>
+                        <button class="action-btn" onclick="showClusteringModal()">
+                            🧩 Кластеризация
+                        </button>
+                        <button class="action-btn" onclick="showClassificationModal()">
+                            🏷️ Классификация сообщений
+                        </button>
                         <button class="action-btn" onclick="window.location.href='/pro/search'">
                             🔍 Семантический поиск
                         </button>
@@ -257,103 +605,12 @@
                         <button class="action-btn" onclick="window.location.href='/pro/trends'">
                             📈 Анализ трендов
                         </button>
-                        <button class="action-btn" onclick="triggerIndexing()">
-                            ⚙️ Индексировать сейчас
-                        </button>
-                        <button class="action-btn" onclick="triggerClassification()">
-                            🏷️ Классифицировать сообщения
-                        </button>
-                        <button class="action-btn" onclick="reprocessClassification()">
-                            🔄 Переклассифицировать с новым порогом
-                        </button>
-                        <button class="action-btn" onclick="runDedup()">
-                            🧩 Дедупликация
-                        </button>
-                        <div class="action-row">
-                            <label>Порог схожести:</label>
-                            <input id="dedup-threshold" type="number" min="0" max="1" step="0.01" value="0.8" style="width:100px;">
-                            <label>Лимит сообщений:</label>
-                            <input id="dedup-limit" type="number" min="10" step="10" value="1000" style="width:120px;">
-                        </div>
                         <button class="action-btn" onclick="window.location.href='/pro/onboarding'">
                             ⚙️ Настройка интересов
                         </button>
                         <button class="action-btn danger-btn" onclick="showResetConfirm()">
                             🗑️ Сброс данных
                         </button>
-                    </div>
-                </div>
-
-                <!-- Управление темами -->
-                <div class="topics-card">
-                    <h3>🏷️ Управление темами</h3>
-                    <div class="topics-controls">
-                        <button class="action-btn" onclick="showAddTopicModal()">
-                            ➕ Добавить тему
-                        </button>
-                        <button class="action-btn" onclick="addDefaultTopics()">
-                            📋 Добавить предустановленные темы
-                        </button>
-                    </div>
-                    <div id="topics-list" class="topics-list">
-                        <div class="loading">Загрузка тем...</div>
-                    </div>
-                </div>
-
-                <!-- Улучшенная дедупликация -->
-                <div class="action-card">
-                    <h3>🔄 Улучшенная дедупликация</h3>
-                    <div class="action-grid">
-                        <div class="action-item">
-                            <label for="threshold-input">Порог схожести:</label>
-                            <input type="number" id="threshold-input" min="0.5" max="0.95" step="0.05" value="0.75" />
-                        </div>
-                        <div class="action-item">
-                            <label for="reprocess-limit">Лимит сообщений:</label>
-                            <input type="number" id="reprocess-limit" min="100" max="5000" step="100" value="1000" />
-                        </div>
-                        <div class="action-item">
-                            <button onclick="reprocessDeduplication()" class="btn btn-primary">
-                                🔄 Переобработать дедупликацию
-                            </button>
-                        </div>
-                        <div class="action-item">
-                            <button onclick="cleanupSingleClusters()" class="btn btn-secondary">
-                                🧹 Очистить одиночные кластеры
-                            </button>
-                        </div>
-                    </div>
-                    <div id="dedup-stats" class="stats-display" style="margin-top: 15px; display: none;">
-                        <h4>📊 Статистика дедупликации</h4>
-                        <div id="dedup-stats-content"></div>
-                    </div>
-                </div>
-
-                <!-- Мониторинг системы (перемещено в конец) -->
-                <div class="monitoring-card">
-                    <h3>🔧 Мониторинг системы</h3>
-                    <div class="monitoring-grid">
-                        <div class="monitor-item">
-                            <div class="monitor-label">Индексация</div>
-                            <div class="monitor-value">
-                                <span id="mon-indexed-count">-</span> / <span id="mon-total-messages">-</span>
-                                <div class="progress-bar">
-                                    <div class="progress-fill" id="mon-indexing-progress" style="width: 0%"></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="monitor-item">
-                            <div class="monitor-label">Qdrant</div>
-                            <div class="monitor-value" id="mon-qdrant-status">❌ Проверка...</div>
-                        </div>
-                        <div class="monitor-item">
-                            <div class="monitor-label">Коллекции</div>
-                            <div class="monitor-value" id="mon-collections-count">-</div>
-                        </div>
-                        <div class="monitor-item">
-                            <div class="monitor-label">Векторы</div>
-                            <div class="monitor-value" id="mon-vectors-count">-</div>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -369,22 +626,25 @@
                 const statsData = await statsResponse.json();
                 
                 if (statsData) {
-                    // Обновляем статистику индексации
-                    document.getElementById('mon-indexed-count').textContent = statsData.indexed_messages || 0;
-                    document.getElementById('mon-total-messages').textContent = statsData.total_messages || 0;
+                    // Обновляем статистику индексации (для главной страницы)
+                    const indexedCount = statsData.indexed_messages || 0;
+                    const totalMessages = statsData.total_messages || 0;
+                    const progress = (totalMessages > 0) ? (statsData.indexing_progress || 0) : 0;
                     
-                    // Обновляем прогресс-бар
-                    const progressBar = document.getElementById('mon-indexing-progress');
-                    const progress = (statsData.total_messages > 0) ? (statsData.indexing_progress || 0) : 0;
-                    progressBar.style.width = `${progress}%`;
-                    progressBar.textContent = `${progress}%`;
+                    // Обновляем элементы в модальном окне
+                    const indexedCountModal = document.getElementById('mon-indexed-count-modal');
+                    const totalMessagesModal = document.getElementById('mon-total-messages-modal');
+                    const progressBarModal = document.getElementById('mon-indexing-progress-modal');
+                    const qdrantStatusModal = document.getElementById('mon-qdrant-status-modal');
+                    const collectionsCountModal = document.getElementById('mon-collections-count-modal');
+                    const vectorsCountModal = document.getElementById('mon-vectors-count-modal');
                     
-                    // Обновляем статус Qdrant
-                    document.getElementById('mon-qdrant-status').textContent = statsData.qdrant_status || '❌ Неизвестно';
-                    
-                    // Обновляем количество коллекций и векторов
-                    document.getElementById('mon-collections-count').textContent = statsData.collections_count || 0;
-                    document.getElementById('mon-vectors-count').textContent = statsData.collection_info?.vectors_count || 0;
+                    if (indexedCountModal) indexedCountModal.textContent = indexedCount;
+                    if (totalMessagesModal) totalMessagesModal.textContent = totalMessages;
+                    if (progressBarModal) progressBarModal.style.width = `${progress}%`;
+                    if (qdrantStatusModal) qdrantStatusModal.textContent = statsData.qdrant_status || '❌ Проверка...';
+                    if (collectionsCountModal) collectionsCountModal.textContent = statsData.collections_count || 0;
+                    if (vectorsCountModal) vectorsCountModal.textContent = statsData.collection_info?.vectors_count || 0;
                     
                     // Обновляем общую статистику
                     document.getElementById('total-messages').textContent = statsData.total_messages || 0;
@@ -392,9 +652,6 @@
                     document.getElementById('total-topics').textContent = statsData.topics_count || 0;
                     document.getElementById('total-channels').textContent = statsData.channels_count || 0;
                 }
-                
-                // Загружаем темы
-                loadTopics();
                 
                 // Загружаем тренды
                 const trendsResponse = await fetch('/pro/api/trends?period=daily&limit=5');
@@ -435,10 +692,12 @@
                     eventsData.events.forEach(event => {
                         const eventItem = document.createElement('div');
                         eventItem.className = 'event-item';
+                        // Используем заголовок из TF-IDF или fallback
+                        const title = event.title || event.summary?.substring(0, 100) || 'Событие без названия';
                         eventItem.innerHTML = `
-                            <div class="event-title">${event.title}</div>
+                            <div class="event-title">${title}</div>
                             <div class="event-meta">
-                                ${event.message_count} сообщений • ${event.channel_names ? event.channel_names.length : 0} каналов
+                                ${event.message_count || 0} сообщений • ${event.channel_names ? event.channel_names.length : 0} каналов
                             </div>
                         `;
                         eventsList.appendChild(eventItem);
@@ -480,40 +739,6 @@
         }
 
         // Новые функции для улучшенной дедупликации
-        async function reprocessDeduplication() {
-            try {
-                const threshold = parseFloat(document.getElementById('threshold-input').value);
-                const limit = parseInt(document.getElementById('reprocess-limit').value);
-                
-                if (threshold < 0.5 || threshold > 0.95) {
-                    alert('Порог схожести должен быть между 0.5 и 0.95');
-                    return;
-                }
-                
-                if (limit < 100 || limit > 5000) {
-                    alert('Лимит сообщений должен быть между 100 и 5000');
-                    return;
-                }
-                
-                const res = await fetch('/pro/api/dedup/reprocess', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ threshold, limit })
-                });
-                
-                const data = await res.json();
-                if (data.status === 'ok') {
-                    alert(`Переобработка запущена с порогом ${threshold} и лимитом ${limit} сообщений`);
-                    // Обновляем статистику через 5 секунд
-                    setTimeout(loadDeduplicationStats, 5000);
-                } else {
-                    alert(data.error || 'Ошибка переобработки');
-                }
-            } catch (e) {
-                alert('Ошибка запуска переобработки');
-            }
-        }
-
         async function cleanupSingleClusters() {
             try {
                 const res = await fetch('/pro/api/dedup/cleanup', {
@@ -524,7 +749,11 @@
                 const data = await res.json();
                 if (data.status === 'ok') {
                     alert(`Очистка завершена: удалено ${data.result.deleted_count} одиночных кластеров`);
-                    loadDeduplicationStats(); // Обновляем статистику
+                    // Обновляем статистику кластеризации, если модальное окно открыто
+                    const clusteringModal = document.getElementById('clustering-modal');
+                    if (clusteringModal && clusteringModal.style.display === 'block') {
+                        loadClusteringStats();
+                    }
                 } else {
                     alert(data.error || 'Ошибка очистки');
                 }
@@ -532,16 +761,53 @@
                 alert('Ошибка запуска очистки');
             }
         }
+        
+        async function exportClusteringResults() {
+            try {
+                addClusteringLog('info', 'Начинаем экспорт результатов кластеризации...');
+                
+                const res = await fetch('/pro/api/export/clustering', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ include_singles: true })
+                });
+                
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    addClusteringLog('success', 'Экспорт завершен успешно');
+                    addClusteringLog('info', `Файлы сохранены:`);
+                    addClusteringLog('info', `  - ${data.result.files.parquet}`);
+                    addClusteringLog('info', `  - ${data.result.files.json}`);
+                    addClusteringLog('info', `Статистика:`);
+                    addClusteringLog('info', `  - Активных кластеров: ${data.result.stats.active_clusters}`);
+                    addClusteringLog('info', `  - Одиночных сообщений: ${data.result.stats.single_messages}`);
+                    
+                    alert(`Экспорт завершен! Создано ${data.result.stats.active_clusters} кластеров, ${data.result.stats.single_messages} одиночных сообщений`);
+                } else {
+                    addClusteringLog('error', data.error || 'Ошибка экспорта');
+                    alert(data.error || 'Ошибка экспорта');
+                }
+            } catch (e) {
+                addClusteringLog('error', `Ошибка экспорта: ${e.message}`);
+                alert('Ошибка экспорта');
+            }
+        }
 
         async function loadDeduplicationStats() {
             try {
+                const statsDiv = document.getElementById('dedup-stats');
+                const contentDiv = document.getElementById('dedup-stats-content');
+                
+                // Если элементы не существуют, просто игнорируем
+                if (!statsDiv || !contentDiv) {
+                    return;
+                }
+                
                 const res = await fetch('/pro/api/dedup/stats');
                 const data = await res.json();
                 
                 if (data.status === 'ok') {
                     const stats = data.stats;
-                    const statsDiv = document.getElementById('dedup-stats');
-                    const contentDiv = document.getElementById('dedup-stats-content');
                     
                     contentDiv.innerHTML = `
                         <div class="stats-grid">
@@ -567,8 +833,9 @@
                             </div>
                         </div>
                         <div class="cluster-distribution">
-                            <h5>Распределение по размерам кластеров:</h5>
+                            <h5>Распределение по размерам кластеров (размер → количество):</h5>
                             ${Object.entries(stats.cluster_size_distribution)
+                                .sort(([a], [b]) => parseInt(a) - parseInt(b))
                                 .map(([size, count]) => `<span class="size-badge">${size}: ${count}</span>`)
                                 .join(' ')}
                         </div>
@@ -625,23 +892,317 @@
             }
         }
 
-        async function triggerClassification() {
+        // Функции для модального окна классификации
+        async function showClassificationModal() {
+            const modal = document.getElementById('classification-modal');
+            if (!modal) {
+                console.error('Модальное окно classification-modal не найдено');
+                return;
+            }
+            modal.style.display = 'block';
+            // Загружаем темы и каналы
+            loadClassificationTopics();
+            loadClassificationChannels();
+        }
+        
+        function closeClassificationModal() {
+            document.getElementById('classification-modal').style.display = 'none';
+        }
+        
+        async function loadClassificationTopics() {
             try {
+                const res = await fetch('/pro/api/topics/list');
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    const topicsContainer = document.getElementById('classification-topics-list');
+                    const topics = data.topics || [];
+                    
+                    topicsContainer.innerHTML = topics.map(topic => `
+                        <label class="topic-checkbox">
+                            <input type="checkbox" value="${topic.id}" data-topic-name="${topic.name}">
+                            <span class="topic-label">${topic.name}</span>
+                        </label>
+                    `).join('');
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки тем:', e);
+            }
+        }
+        
+        async function loadClassificationChannels() {
+            try {
+                const res = await fetch('/pro/api/channels/list');
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    const channelsContainer = document.getElementById('classification-channels-list');
+                    const channels = data.channels || [];
+                    
+                    channelsContainer.innerHTML = channels.map(channel => `
+                        <label class="topic-checkbox">
+                            <input type="checkbox" value="${channel.id}" data-channel-name="${channel.name}" checked>
+                            <span class="topic-label">${channel.name}</span>
+                        </label>
+                    `).join('');
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки каналов:', e);
+            }
+        }
+        
+        // Переменные для отслеживания процесса классификации
+        let classificationInterval = null;
+        let classificationTaskId = null;
+        let classificationLogs = [];
+        let classificationSettings = {
+            topic_ids: [],
+            threshold: 0.5,
+            limit: 1000
+        };
+
+        async function runClassification() {
+            try {
+                // Получаем выбранные темы
+                const selectedTopics = Array.from(document.querySelectorAll('#classification-topics-list input:checked'))
+                    .map(cb => cb.value);
+                
+                // Получаем выбранные каналы
+                const selectedChannels = Array.from(document.querySelectorAll('#classification-channels-list input:checked'))
+                    .map(cb => cb.value);
+                
+                if (selectedTopics.length === 0) {
+                    alert('⚠️ Выберите хотя бы одну тему для классификации');
+                    return;
+                }
+                
+                const threshold = parseFloat(document.getElementById('classification-threshold').value) || 0.5;
+                const limit = parseInt(document.getElementById('classification-limit').value) || 1000;
+                
+                // Сохраняем настройки классификации для экспорта
+                classificationSettings = {
+                    topic_ids: selectedTopics,
+                    threshold: threshold,
+                    limit: limit
+                };
+                
+                // Показываем прогресс и скрываем логи
+                const progressEl = document.getElementById('classification-progress');
+                const logsEl = document.getElementById('classification-logs');
+                const startBtn = document.getElementById('start-classification-btn');
+                const stopBtn = document.getElementById('stop-classification-btn');
+                
+                if (progressEl) progressEl.style.display = 'block';
+                if (logsEl) logsEl.style.display = 'none';
+                
+                // Обновляем кнопки
+                if (startBtn) startBtn.style.display = 'none';
+                if (stopBtn) stopBtn.style.display = 'inline-block';
+                
+                // Сбрасываем прогресс
+                updateClassificationProgress(0, 0, 0, 0);
+                
+                // Запускаем классификацию
                 const res = await fetch('/pro/api/classify/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ limit: 500 })
+                    body: JSON.stringify({
+                        limit,
+                        threshold,
+                        topic_ids: selectedTopics,
+                        channel_ids: selectedChannels
+                    })
                 });
+                
                 const data = await res.json();
                 if (data.status === 'ok') {
-                    alert(`Классификация завершена: обработано ${data.result.processed} сообщений`);
-                    loadDashboardStats(); // Обновляем статистику
+                    classificationTaskId = data.task_id;
+                    
+                    // Запускаем отслеживание прогресса
+                    classificationInterval = setInterval(async () => {
+                        try {
+                            const statusRes = await fetch(`/pro/api/classify/status/${classificationTaskId}`);
+                            const statusData = await statusRes.json();
+                            
+                            if (statusData.status === 'ok') {
+                                const { total, current, classified, unclassified } = statusData;
+                                updateClassificationProgress(current, total, classified, unclassified);
+                                
+                                // Если задача завершена
+                                if (statusData.finished) {
+                                    clearInterval(classificationInterval);
+                                    classificationInterval = null;
+                                    
+                                    // Показываем логи
+                                    const logsEl2 = document.getElementById('classification-logs');
+                                    const startBtn2 = document.getElementById('start-classification-btn');
+                                    const stopBtn2 = document.getElementById('stop-classification-btn');
+                                    
+                                    if (logsEl2) logsEl2.style.display = 'block';
+                                    if (startBtn2) startBtn2.style.display = 'inline-block';
+                                    if (stopBtn2) stopBtn2.style.display = 'none';
+                                    
+                                    // Обновляем статистику
+                                    loadDashboardStats();
+                                    
+                                    addClassificationLog(`✅ Классификация завершена! Обработано: ${current} сообщений`);
+                                    
+                                    // Автоматически экспортируем результаты
+                                    try {
+                                        const params = new URLSearchParams();
+                                        params.append('threshold', classificationSettings.threshold.toString());
+                                        
+                                        const exportRes = await fetch(`/pro/api/classify/export?${params.toString()}`);
+                                        
+                                        if (exportRes.ok) {
+                                            addClassificationLog('💾 Результаты экспортированы в artifacts/classification/');
+                                        }
+                                    } catch (e) {
+                                        addClassificationLog('⚠️ Ошибка экспорта результатов');
+                                    }
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Ошибка получения статуса классификации:', e);
+                        }
+                    }, 1000);
+                    
+                    addClassificationLog(`🚀 Классификация запущена с порогом ${threshold}`);
                 } else {
                     alert(data.error || 'Ошибка классификации');
+                    const progressEl3 = document.getElementById('classification-progress');
+                    const startBtn3 = document.getElementById('start-classification-btn');
+                    const stopBtn3 = document.getElementById('stop-classification-btn');
+                    
+                    if (progressEl3) progressEl3.style.display = 'none';
+                    if (startBtn3) startBtn3.style.display = 'inline-block';
+                    if (stopBtn3) stopBtn3.style.display = 'none';
                 }
             } catch (e) {
-                alert('Ошибка запуска классификации');
+                alert('Ошибка запуска классификации: ' + e.message);
+                const progressEl4 = document.getElementById('classification-progress');
+                const startBtn4 = document.getElementById('start-classification-btn');
+                const stopBtn4 = document.getElementById('stop-classification-btn');
+                
+                if (progressEl4) progressEl4.style.display = 'none';
+                if (startBtn4) startBtn4.style.display = 'inline-block';
+                if (stopBtn4) stopBtn4.style.display = 'none';
             }
+        }
+        
+        function stopClassification() {
+            if (classificationInterval) {
+                clearInterval(classificationInterval);
+                classificationInterval = null;
+            }
+            classificationTaskId = null;
+            
+            const progressEl5 = document.getElementById('classification-progress');
+            const startBtn5 = document.getElementById('start-classification-btn');
+            const stopBtn5 = document.getElementById('stop-classification-btn');
+            
+            if (progressEl5) progressEl5.style.display = 'none';
+            if (startBtn5) startBtn5.style.display = 'inline-block';
+            if (stopBtn5) stopBtn5.style.display = 'none';
+            
+            addClassificationLog('⏹️ Классификация остановлена пользователем');
+        }
+        
+        function updateClassificationProgress(current, total, classified, unclassified) {
+            const percentage = total > 0 ? Math.round((current / total) * 100) : 0;
+            
+            const textEl = document.getElementById('classification-progress-text');
+            const percentEl = document.getElementById('classification-progress-percentage');
+            const fillEl = document.getElementById('classification-progress-fill');
+            const processedEl = document.getElementById('classification-processed-count');
+            const classifiedEl = document.getElementById('classification-classified-count');
+            const unclassifiedEl = document.getElementById('classification-unclassified-count');
+            
+            if (textEl) textEl.textContent = `${current} / ${total}`;
+            if (percentEl) percentEl.textContent = `${percentage}%`;
+            if (fillEl) fillEl.style.width = `${percentage}%`;
+            if (processedEl) processedEl.textContent = current;
+            if (classifiedEl) classifiedEl.textContent = classified;
+            if (unclassifiedEl) unclassifiedEl.textContent = unclassified;
+        }
+        
+        function addClassificationLog(message) {
+            const logsContainer = document.getElementById('classification-logs-container');
+            if (!logsContainer) return;
+            
+            const logEntry = document.createElement('div');
+            logEntry.className = 'log-entry';
+            const timestamp = new Date().toLocaleTimeString();
+            logEntry.textContent = `[${timestamp}] ${message}`;
+            logsContainer.appendChild(logEntry);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+            
+            classificationLogs.push(message);
+        }
+        
+        function clearClassificationLogs() {
+            const logsContainer = document.getElementById('classification-logs-container');
+            if (logsContainer) {
+                logsContainer.innerHTML = '';
+            }
+            classificationLogs = [];
+        }
+        
+        function exportClassificationLogs() {
+            const logsContainer = document.getElementById('classification-logs-container');
+            const logs = Array.from(logsContainer.children).map(entry => entry.textContent).join('\n');
+            
+            const blob = new Blob([logs], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `classification_logs_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        async function exportClassificationResults() {
+            try {
+                // Формируем URL с параметрами
+                const params = new URLSearchParams();
+                if (classificationSettings.topic_ids && classificationSettings.topic_ids.length > 0) {
+                    classificationSettings.topic_ids.forEach(id => params.append('topic_ids', id));
+                }
+                params.append('threshold', classificationSettings.threshold.toString());
+                
+                const res = await fetch(`/pro/api/classify/export?${params.toString()}`);
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    // Скачиваем файлы
+                    window.open(`/pro/api/classify/download/parquet`, '_blank');
+                    setTimeout(() => {
+                        window.open(`/pro/api/classify/download/json`, '_blank');
+                    }, 500);
+                } else {
+                    alert(data.error || 'Ошибка экспорта');
+                }
+            } catch (e) {
+                alert('Ошибка экспорта результатов классификации: ' + e.message);
+            }
+        }
+        
+        function selectAllTopics() {
+            document.querySelectorAll('#classification-topics-list input[type="checkbox"]').forEach(cb => cb.checked = true);
+        }
+        
+        function deselectAllTopics() {
+            document.querySelectorAll('#classification-topics-list input[type="checkbox"]').forEach(cb => cb.checked = false);
+        }
+        
+        function selectAllChannels() {
+            document.querySelectorAll('#classification-channels-list input[type="checkbox"]').forEach(cb => cb.checked = true);
+        }
+        
+        function deselectAllChannels() {
+            document.querySelectorAll('#classification-channels-list input[type="checkbox"]').forEach(cb => cb.checked = false);
         }
 
         async function runDedup() {
@@ -711,26 +1272,521 @@
             }
         }
 
+        // === Функции для модального окна индексации ===
+        
+        let indexingInProgress = false;
+        let indexingStartTime = null;
+        let indexingInterval = null;
+        
+        function showIndexingModal() {
+            console.log('showIndexingModal вызвана');
+            const modal = document.getElementById('indexing-modal');
+            if (!modal) {
+                console.error('Модальное окно indexing-modal не найдено');
+                return;
+            }
+            console.log('Показываем модальное окно');
+            modal.style.display = 'block';
+            // Обновляем размерности модели после отображения модального окна
+            setTimeout(updateModelDimensions, 100);
+            // Обновляем мониторинг в модальном окне
+            loadDashboardStats();
+        }
+        
+        function closeIndexingModal() {
+            if (indexingInProgress) {
+                if (!confirm('Индексация в процессе. Закрыть окно?')) {
+                    return;
+                }
+                stopIndexing();
+            }
+            document.getElementById('indexing-modal').style.display = 'none';
+        }
+        
+        // Функции для модального окна кластеризации
+        function showClusteringModal() {
+            const modal = document.getElementById('clustering-modal');
+            if (!modal) {
+                console.error('Модальное окно clustering-modal не найдено');
+                return;
+            }
+            modal.style.display = 'block';
+            // Загружаем статистику кластеризации
+            loadClusteringStats();
+        }
+        
+        function closeClusteringModal() {
+            document.getElementById('clustering-modal').style.display = 'none';
+        }
+        
+        async function loadClusteringStats() {
+            try {
+                const statsContent = document.getElementById('clustering-stats-content');
+                
+                // Если элемент не существует, просто игнорируем
+                if (!statsContent) {
+                    return;
+                }
+                
+                const res = await fetch('/pro/api/dedup/stats');
+                const data = await res.json();
+                
+                if (data.status === 'ok') {
+                    const stats = data.stats;
+                    
+                    statsContent.innerHTML = `
+                        <div class="stats-grid">
+                            <div class="stat-item">
+                                <span class="stat-label">Всего эмбеддингов:</span>
+                                <span class="stat-value">${stats.total_embeddings}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Всего кластеров:</span>
+                                <span class="stat-value">${stats.total_clusters}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Связей сообщений:</span>
+                                <span class="stat-value">${stats.total_links}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Средний размер кластера:</span>
+                                <span class="stat-value">${stats.avg_cluster_size.toFixed(1)}</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">Коэффициент кластеризации:</span>
+                                <span class="stat-value">${stats.dedup_ratio.toFixed(2)}</span>
+                            </div>
+                        </div>
+                        <div class="cluster-distribution">
+                            <h5>Распределение по размерам кластеров (размер → количество):</h5>
+                            ${Object.entries(stats.cluster_size_distribution)
+                                .sort(([a], [b]) => parseInt(a) - parseInt(b))
+                                .map(([size, count]) => `<span class="size-badge">${size}: ${count}</span>`)
+                                .join(' ')}
+                        </div>
+                    `;
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки статистики кластеризации:', e);
+                document.getElementById('clustering-stats-content').innerHTML = 
+                    '<div class="error">Ошибка загрузки статистики</div>';
+            }
+        }
+        
+        let clusteringInProgress = false;
+        let clusteringCheckInterval = null;
+        
+        async function reprocessClustering() {
+            if (clusteringInProgress) {
+                addClusteringLog('warning', 'Кластеризация уже выполняется');
+                return;
+            }
+            
+            try {
+                // Показываем логи
+                document.getElementById('clustering-logs').style.display = 'block';
+                clearClusteringLogs();
+                
+                const threshold = parseFloat(document.getElementById('clustering-threshold').value);
+                const limit = parseInt(document.getElementById('clustering-limit').value);
+                
+                if (threshold < 0.5 || threshold > 0.95) {
+                    addClusteringLog('error', 'Порог схожести должен быть между 0.5 и 0.95');
+                    alert('Порог схожести должен быть между 0.5 и 0.95');
+                    return;
+                }
+                
+                if (limit < 100 || limit > 5000) {
+                    addClusteringLog('error', 'Лимит сообщений должен быть между 100 и 5000');
+                    alert('Лимит сообщений должен быть между 100 и 5000');
+                    return;
+                }
+                
+                addClusteringLog('info', `Запуск кластеризации с порогом ${threshold} и лимитом ${limit} сообщений...`);
+                
+                const res = await fetch('/pro/api/dedup/reprocess', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threshold, limit })
+                });
+                
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    clusteringInProgress = true;
+                    addClusteringLog('success', `Кластеризация запущена. Task ID: ${data.result.task_id}`);
+                    addClusteringLog('info', 'Ожидание завершения...');
+                    
+                    // Начинаем отслеживание статуса
+                    startClusteringStatusCheck(data.result.task_id);
+                    
+                    // Обновляем статистику через 5 секунд
+                    setTimeout(loadClusteringStats, 5000);
+                } else {
+                    addClusteringLog('error', data.error || 'Ошибка запуска кластеризации');
+                    alert(data.error || 'Ошибка запуска кластеризации');
+                }
+            } catch (e) {
+                addClusteringLog('error', `Ошибка: ${e.message}`);
+                alert('Ошибка запуска кластеризации');
+            }
+        }
+        
+        function startClusteringStatusCheck(taskId) {
+            // Останавливаем предыдущий интервал если есть
+            if (clusteringCheckInterval) {
+                clearInterval(clusteringCheckInterval);
+            }
+            
+            clusteringCheckInterval = setInterval(async () => {
+                try {
+                    const res = await fetch(`/pro/api/task-status/${taskId}`);
+                    const data = await res.json();
+                    
+                    if (data.status === 'completed') {
+                        clearInterval(clusteringCheckInterval);
+                        clusteringCheckInterval = null;
+                        clusteringInProgress = false;
+                        
+                        addClusteringLog('success', 'Кластеризация завершена успешно');
+                        addClusteringLog('info', `Обработано сообщений: ${data.result?.processed || 'N/A'}`);
+                        addClusteringLog('info', `Создано кластеров: ${data.result?.clustered || 'N/A'}`);
+                        
+                        // Обновляем статистику
+                        loadClusteringStats();
+                    } else if (data.status === 'error') {
+                        clearInterval(clusteringCheckInterval);
+                        clusteringCheckInterval = null;
+                        clusteringInProgress = false;
+                        
+                        addClusteringLog('error', `Ошибка кластеризации: ${data.error}`);
+                    } else {
+                        // Задача в процессе
+                        addClusteringLog('info', `Статус: ${data.status}`);
+                    }
+                } catch (e) {
+                    addClusteringLog('error', `Ошибка проверки статуса: ${e.message}`);
+                }
+            }, 3000); // Проверяем каждые 3 секунды
+        }
+        
+        function updateModelDimensions() {
+            const modelSelect = document.getElementById('embedding-model');
+            const dimensionInput = document.getElementById('vector-dimension');
+            const dimensionDisplay = document.getElementById('vector-dimension-display');
+            
+            if (!modelSelect || !dimensionInput || !dimensionDisplay) {
+                console.warn('Элементы модального окна индексации не найдены');
+                return;
+            }
+            
+            const modelDimensions = {
+                'sberbank-ai/sbert_large_nlu_ru': 1024,
+                'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': 384,
+                'sentence-transformers/all-MiniLM-L6-v2': 384
+            };
+            
+            const selectedModel = modelSelect.value;
+            const dimension = modelDimensions[selectedModel] || 1024;
+            
+            dimensionInput.value = dimension;
+            dimensionDisplay.textContent = dimension;
+        }
+        
+        async function startIndexing() {
+            if (indexingInProgress) return;
+            
+            const settings = {
+                batch_size: parseInt(document.getElementById('indexing-batch-size').value),
+                limit: parseInt(document.getElementById('indexing-limit').value),
+                threads: parseInt(document.getElementById('indexing-threads').value),
+                model: document.getElementById('embedding-model').value,
+                min_text_length: parseInt(document.getElementById('min-text-length').value),
+                days_back: parseInt(document.getElementById('indexing-days-back').value),
+                skip_existing: document.getElementById('skip-existing').checked
+            };
+            
+            // Валидация настроек
+            if (settings.batch_size < 1 || settings.batch_size > 500) {
+                alert('Размер батча должен быть от 1 до 500');
+                return;
+            }
+            
+            if (settings.limit < 0 || settings.limit > 10000) {
+                alert('Лимит сообщений должен быть от 0 до 10000');
+                return;
+            }
+            
+            if (settings.threads < 1 || settings.threads > 16) {
+                alert('Количество потоков должно быть от 1 до 16');
+                return;
+            }
+            
+            try {
+                indexingInProgress = true;
+                indexingStartTime = new Date();
+                
+                // Показываем элементы прогресса
+                document.getElementById('indexing-progress').style.display = 'block';
+                document.getElementById('indexing-logs').style.display = 'block';
+                document.getElementById('start-indexing-btn').style.display = 'none';
+                document.getElementById('stop-indexing-btn').style.display = 'inline-block';
+                
+                // Сбрасываем прогресс
+                resetProgress();
+                addLog('info', '🚀 Запуск индексации с параметрами:', settings);
+                
+                const response = await fetch('/pro/api/index/run', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(settings)
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    addLog('success', '✅ Индексация запущена в фоновом режиме');
+                    addLog('info', `🆔 ID задачи: ${result.task_id}`);
+                    addLog('info', `📊 Настройки: ${JSON.stringify(result.settings)}`);
+                    
+                    console.log('🚀 Запуск мониторинга для задачи:', result.task_id); // Отладочный лог
+                    
+                    // Запускаем мониторинг прогресса
+                    startProgressMonitoring(result.task_id);
+                } else {
+                    addLog('error', `❌ Ошибка запуска индексации: ${result.error || 'Неизвестная ошибка'}`);
+                    stopIndexing();
+                }
+            } catch (error) {
+                console.error('Ошибка при запуске индексации:', error);
+                addLog('error', `❌ Ошибка при запуске индексации: ${error.message}`);
+                stopIndexing();
+            }
+        }
+        
+        function stopIndexing() {
+            indexingInProgress = false;
+            
+            if (indexingInterval) {
+                clearInterval(indexingInterval);
+                indexingInterval = null;
+            }
+            
+            document.getElementById('start-indexing-btn').style.display = 'inline-block';
+            document.getElementById('stop-indexing-btn').style.display = 'none';
+            
+            addLog('warning', '⏹️ Индексация остановлена пользователем');
+        }
+        
+        function resetProgress() {
+            document.getElementById('progress-text').textContent = '0 / 0';
+            document.getElementById('progress-percentage').textContent = '0%';
+            document.getElementById('progress-fill').style.width = '0%';
+            document.getElementById('processed-count').textContent = '0';
+            document.getElementById('indexed-count').textContent = '0';
+            document.getElementById('processing-speed').textContent = '0 msg/s';
+            document.getElementById('execution-time').textContent = '00:00:00';
+        }
+        
+        function startProgressMonitoring(taskId) {
+            console.log('🔄 Запуск мониторинга прогресса для задачи:', taskId); // Отладочный лог
+            
+            indexingInterval = setInterval(async () => {
+                try {
+                    const response = await fetch(`/pro/api/index/status?task_id=${taskId}`);
+                    const status = await response.json();
+                    
+                    console.log('📊 Получен статус:', status); // Отладочный лог
+                    
+                    if (response.ok && status) {
+                        updateProgress(status);
+                        
+                        // Если задача завершена, останавливаем мониторинг
+                        if (status.completed) {
+                            console.log('✅ Задача завершена, останавливаем мониторинг'); // Отладочный лог
+                            clearInterval(indexingInterval);
+                            indexingInProgress = false;
+                            document.getElementById('start-indexing-btn').style.display = 'inline-block';
+                            document.getElementById('stop-indexing-btn').style.display = 'none';
+                            
+                            if (status.result) {
+                                addLog('success', `🎉 Индексация завершена!`);
+                                addLog('info', `📊 Обработано: ${status.result.processed || 0} сообщений`);
+                                addLog('info', `🔍 Проиндексировано: ${status.result.indexed || 0} сообщений`);
+                            }
+                        } else if (status.status === 'running') {
+                            // Задача еще выполняется
+                            addLog('info', `🔄 Индексация выполняется...`);
+                        }
+                    } else {
+                        console.error('❌ Ошибка получения статуса:', response.status, status);
+                    }
+                } catch (error) {
+                    console.error('❌ Ошибка при получении статуса:', error);
+                }
+            }, 1000); // Обновляем каждую секунду
+        }
+        
+        function updateProgress(status) {
+            // Получаем данные из result, если они есть, иначе из корня status
+            const result = status.result || {};
+            const processed = result.processed || status.processed || 0;
+            const indexed = result.indexed || status.indexed || 0;
+            const total = result.total || status.total || Math.max(processed, indexed);
+            
+            console.log('🔄 Обновление прогресса:', { processed, indexed, total, completed: status.completed }); // Отладочный лог
+            
+            // Обновляем прогресс-бар
+            const percentage = total > 0 ? Math.round((processed / total) * 100) : 0;
+            document.getElementById('progress-text').textContent = `${processed} / ${total}`;
+            document.getElementById('progress-percentage').textContent = `${percentage}%`;
+            document.getElementById('progress-fill').style.width = `${percentage}%`;
+            
+            // Обновляем детали
+            document.getElementById('processed-count').textContent = processed;
+            document.getElementById('indexed-count').textContent = indexed;
+            
+            // Вычисляем скорость
+            if (indexingStartTime) {
+                const elapsed = (new Date() - indexingStartTime) / 1000; // секунды
+                const speed = elapsed > 0 ? Math.round(processed / elapsed) : 0;
+                document.getElementById('processing-speed').textContent = `${speed} msg/s`;
+                
+                // Обновляем время выполнения
+                const hours = Math.floor(elapsed / 3600);
+                const minutes = Math.floor((elapsed % 3600) / 60);
+                const seconds = Math.floor(elapsed % 60);
+                document.getElementById('execution-time').textContent = 
+                    `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            }
+            
+            // Проверяем завершение
+            if (status.completed) {
+                addLog('success', '✅ Индексация завершена!');
+                stopIndexing();
+            }
+        }
+        
+        function addLog(type, message, data = null) {
+            const logsContainer = document.getElementById('logs-container');
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry ${type}`;
+            
+            const timestamp = new Date().toLocaleTimeString();
+            let logMessage = `[${timestamp}] ${message}`;
+            
+            if (data) {
+                logMessage += `\n${JSON.stringify(data, null, 2)}`;
+            }
+            
+            logEntry.textContent = logMessage;
+            logsContainer.appendChild(logEntry);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+        }
+        
+        function clearLogs() {
+            document.getElementById('logs-container').innerHTML = '';
+        }
+        
+        function exportLogs() {
+            const logsContainer = document.getElementById('logs-container');
+            const logs = Array.from(logsContainer.children).map(entry => entry.textContent).join('\n');
+            
+            const blob = new Blob([logs], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `indexing_logs_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        // Функции для управления логами кластеризации
+        let clusteringLogs = [];
+        
+        function addClusteringLog(type, message) {
+            const logsContainer = document.getElementById('clustering-logs-container');
+            if (!logsContainer) return;
+            
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry ${type}`;
+            
+            const timestamp = new Date().toLocaleTimeString();
+            logEntry.textContent = `[${timestamp}] ${message}`;
+            
+            logsContainer.appendChild(logEntry);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+            
+            // Сохраняем лог в массив
+            clusteringLogs.push({ type, message, timestamp });
+        }
+        
+        function clearClusteringLogs() {
+            const logsContainer = document.getElementById('clustering-logs-container');
+            if (logsContainer) {
+                logsContainer.innerHTML = '';
+            }
+            clusteringLogs = [];
+        }
+        
+        function exportClusteringLogs() {
+            const logsContainer = document.getElementById('clustering-logs-container');
+            const logs = Array.from(logsContainer.children).map(entry => entry.textContent).join('\n');
+            
+            const blob = new Blob([logs], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `clustering_logs_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        // Обработчик изменения модели
+        document.addEventListener('DOMContentLoaded', function() {
+            const modelSelect = document.getElementById('embedding-model');
+            if (modelSelect) {
+                modelSelect.addEventListener('change', updateModelDimensions);
+            }
+        });
+
         // Функции для управления темами
         async function loadTopics() {
             try {
+                const topicsList = document.getElementById('topics-list');
+                // Если элемента нет на странице, просто игнорируем
+                if (!topicsList) {
+                    return;
+                }
+                
                 const res = await fetch('/pro/api/topics');
                 const data = await res.json();
                 
                 if (data.status === 'ok') {
                     displayTopics(data.topics);
                 } else {
-                    document.getElementById('topics-list').innerHTML = 
-                        '<div class="error">Ошибка загрузки тем</div>';
+                    topicsList.innerHTML = '<div class="error">Ошибка загрузки тем</div>';
                 }
             } catch (e) {
-                document.getElementById('topics-list').innerHTML = 
-                    '<div class="error">Ошибка подключения</div>';
+                const topicsList = document.getElementById('topics-list');
+                if (topicsList) {
+                    topicsList.innerHTML = '<div class="error">Ошибка подключения</div>';
+                }
             }
         }
 
         function displayTopics(topics) {
             const container = document.getElementById('topics-list');
+            
+            // Если элемента нет на странице, просто игнорируем
+            if (!container) {
+                return;
+            }
             
             if (topics.length === 0) {
                 container.innerHTML = '<div class="empty">Темы не найдены</div>';
@@ -779,6 +1835,7 @@
                 if (data.status === 'ok') {
                     alert('✅ Тема успешно добавлена!');
                     loadTopics(); // Обновляем список
+                    loadClassificationTopics(); // Обновляем список в модальном окне классификации
                 } else {
                     alert('❌ Ошибка добавления темы: ' + (data.error || 'Неизвестная ошибка'));
                 }
@@ -811,6 +1868,7 @@
                         `Пропущено: ${result.skipped_count} тем (уже существуют)`
                     );
                     loadTopics(); // Обновляем список
+                    loadClassificationTopics(); // Обновляем список в модальном окне классификации
                 } else {
                     alert('❌ Ошибка добавления тем: ' + (data.error || 'Неизвестная ошибка'));
                 }
@@ -875,6 +1933,354 @@
                     <button type="button" class="btn btn-secondary" onclick="closeModal('add-topic-modal')">Отмена</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Модальное окно настроек индексации -->
+    <div id="indexing-modal" class="modal" style="display: none;">
+        <div class="modal-content indexing-modal-content">
+            <div class="modal-header">
+                <h3>⚙️ Настройки индексации</h3>
+                <span class="close" onclick="closeIndexingModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <!-- Настройки индексации -->
+                <div class="indexing-settings">
+                    <div class="settings-section">
+                        <h4>📊 Параметры обработки</h4>
+                        <div class="form-group">
+                            <label for="indexing-batch-size">Размер батча:</label>
+                            <input type="number" id="indexing-batch-size" value="50" min="1" max="500">
+                            <small class="form-help">Количество сообщений для обработки за один раз</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="indexing-limit">Лимит сообщений:</label>
+                            <input type="number" id="indexing-limit" value="1000" min="1" max="10000">
+                            <small class="form-help">Максимальное количество сообщений для индексации (0 = все)</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="indexing-threads">Количество потоков:</label>
+                            <input type="number" id="indexing-threads" value="4" min="1" max="16">
+                            <small class="form-help">Параллельные потоки для генерации эмбеддингов</small>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>🤖 Модель эмбеддингов</h4>
+                        <div class="form-group">
+                            <label for="embedding-model">Модель:</label>
+                            <select id="embedding-model">
+                                <option value="sberbank-ai/sbert_large_nlu_ru" selected>sberbank-ai/sbert_large_nlu_ru (1024 dim)</option>
+                                <option value="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2">paraphrase-multilingual-MiniLM-L12-v2 (384 dim)</option>
+                                <option value="sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2 (384 dim)</option>
+                            </select>
+                            <small class="form-help">Модель для генерации векторных представлений</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="vector-dimension">Размерность векторов:</label>
+                            <input type="number" id="vector-dimension" value="1024" readonly>
+                            <small class="form-help">Автоматически определяется по модели</small>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>🔍 Фильтры сообщений</h4>
+                        <div class="form-group">
+                            <label for="min-text-length">Минимальная длина текста:</label>
+                            <input type="number" id="min-text-length" value="10" min="1" max="1000">
+                            <small class="form-help">Сообщения короче этого не будут индексироваться</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="indexing-days-back">Период индексации (дней назад):</label>
+                            <select id="indexing-days-back">
+                                <option value="0" selected>За все время</option>
+                                <option value="1">За последний день</option>
+                                <option value="7">За последнюю неделю</option>
+                                <option value="30">За последний месяц</option>
+                                <option value="90">За последние 3 месяца</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>
+                                <input type="checkbox" id="skip-existing" checked>
+                                Пропускать уже проиндексированные сообщения
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <!-- Мониторинг индексации -->
+                    <div class="settings-section">
+                        <h4>📊 Мониторинг индексации</h4>
+                        <div class="monitoring-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-top: 15px;">
+                            <div class="monitor-item" style="background: white; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="monitor-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Индексация</div>
+                                <div class="monitor-value" style="font-weight: bold; font-size: 16px;">
+                                    <span id="mon-indexed-count-modal">-</span> / <span id="mon-total-messages-modal">-</span>
+                                </div>
+                                <div class="progress-bar" style="height: 6px; background: #f0f0f0; border-radius: 3px; margin-top: 5px;">
+                                    <div class="progress-fill" id="mon-indexing-progress-modal" style="height: 100%; background: #4CAF50; border-radius: 3px; width: 0%"></div>
+                                </div>
+                            </div>
+                            <div class="monitor-item" style="background: white; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="monitor-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Qdrant</div>
+                                <div class="monitor-value" id="mon-qdrant-status-modal" style="font-weight: bold; font-size: 16px;">❌ Проверка...</div>
+                            </div>
+                            <div class="monitor-item" style="background: white; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="monitor-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Коллекции Qdrant</div>
+                                <div class="monitor-value" id="mon-collections-count-modal" style="font-weight: bold; font-size: 16px;">-</div>
+                            </div>
+                            <div class="monitor-item" style="background: white; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="monitor-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Векторы Qdrant</div>
+                                <div class="monitor-value" id="mon-vectors-count-modal" style="font-weight: bold; font-size: 16px;">-</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Кнопки управления -->
+                <div class="indexing-controls">
+                    <button id="start-indexing-btn" class="btn-primary" onclick="startIndexing()">
+                        🚀 Запустить индексацию
+                    </button>
+                    <button id="stop-indexing-btn" class="btn-danger" onclick="stopIndexing()" style="display: none;">
+                        ⏹️ Остановить
+                    </button>
+                    <button class="btn-secondary" onclick="closeIndexingModal()">
+                        ❌ Закрыть
+                    </button>
+                </div>
+                
+                <!-- Прогресс и логи -->
+                <div class="indexing-progress" id="indexing-progress" style="display: none;">
+                    <div class="progress-header">
+                        <h4>📊 Прогресс индексации</h4>
+                        <div class="progress-stats">
+                            <span id="progress-text">0 / 0</span>
+                            <span id="progress-percentage">0%</span>
+                        </div>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar" id="progress-bar">
+                            <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="progress-details">
+                        <div class="detail-item">
+                            <span class="label">Обработано:</span>
+                            <span id="processed-count">0</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Проиндексировано:</span>
+                            <span id="indexed-count">0</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Скорость:</span>
+                            <span id="processing-speed">0 msg/s</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Размерность:</span>
+                            <span id="vector-dimension-display">1024</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Время выполнения:</span>
+                            <span id="execution-time">00:00:00</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Логи процесса -->
+                <div class="indexing-logs" id="indexing-logs" style="display: none;">
+                    <h4>📋 Логи процесса</h4>
+                    <div class="logs-container" id="logs-container">
+                        <!-- Логи будут добавляться динамически -->
+                    </div>
+                    <div class="logs-controls">
+                        <button class="btn-secondary" onclick="clearLogs()">🗑️ Очистить логи</button>
+                        <button class="btn-secondary" onclick="exportLogs()">💾 Экспорт логов</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно кластеризации -->
+    <div id="clustering-modal" class="modal" style="display: none;">
+        <div class="modal-content indexing-modal-content">
+            <div class="modal-header">
+                <h3>🧩 Настройки кластеризации</h3>
+                <span class="close" onclick="closeClusteringModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <!-- Настройки кластеризации -->
+                <div class="indexing-settings">
+                    <div class="settings-section">
+                        <h4>📊 Параметры кластеризации</h4>
+                        <div class="form-group">
+                            <label for="clustering-threshold">Порог схожести:</label>
+                            <input type="number" id="clustering-threshold" value="0.65" min="0.5" max="0.95" step="0.05">
+                            <small class="form-help">Минимальная схожесть для объединения сообщений в кластер (чем ниже, тем больше кластеров)</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="clustering-limit">Лимит сообщений:</label>
+                            <input type="number" id="clustering-limit" value="1000" min="100" max="5000" step="100">
+                            <small class="form-help">Максимальное количество сообщений для кластеризации</small>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>📈 Статистика кластеризации</h4>
+                        <div id="clustering-stats-content" class="stats-display" style="margin-top: 15px;">
+                            <div class="loading">Загрузка статистики...</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Логи процесса кластеризации -->
+                <div class="indexing-logs" id="clustering-logs" style="display: none;">
+                    <h4>📋 Логи процесса кластеризации</h4>
+                    <div class="logs-container" id="clustering-logs-container">
+                        <!-- Логи будут добавляться динамически -->
+                    </div>
+                    <div class="logs-controls">
+                        <button class="btn-secondary" onclick="clearClusteringLogs()">🗑️ Очистить логи</button>
+                        <button class="btn-secondary" onclick="exportClusteringLogs()">💾 Экспорт логов</button>
+                    </div>
+                </div>
+                
+                <!-- Кнопки управления -->
+                <div class="indexing-controls">
+                    <button id="start-clustering-btn" class="btn-primary" onclick="reprocessClustering()">
+                        🔄 Запустить кластеризацию
+                    </button>
+                    <button id="cleanup-clusters-btn" class="btn-secondary" onclick="cleanupSingleClusters()">
+                        🧹 Очистить одиночные кластеры
+                    </button>
+                    <button id="export-clusters-btn" class="btn-secondary" onclick="exportClusteringResults()">
+                        💾 Экспорт результатов
+                    </button>
+                    <button id="close-clustering-btn" class="btn-secondary" onclick="closeClusteringModal()">
+                        ✕ Закрыть окно
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Модальное окно классификации -->
+    <div id="classification-modal" class="modal" style="display: none;">
+        <div class="modal-content indexing-modal-content">
+            <div class="modal-header">
+                <h3>🏷️ Настройки классификации</h3>
+                <span class="close" onclick="closeClassificationModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <!-- Настройки классификации -->
+                <div class="indexing-settings">
+                    <div class="settings-section">
+                        <h4>📊 Параметры классификации</h4>
+                        <div class="form-group">
+                            <label for="classification-threshold">Порог уверенности:</label>
+                            <input type="number" id="classification-threshold" value="0.5" min="0.3" max="0.9" step="0.05">
+                            <small class="form-help">Минимальная уверенность модели для привязки темы к сообщению</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="classification-limit">Лимит сообщений:</label>
+                            <input type="number" id="classification-limit" value="1000" min="100" max="5000" step="100">
+                            <small class="form-help">Максимальное количество сообщений для классификации</small>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>🏷️ Выбор тем для классификации</h4>
+                        <div class="topics-selection">
+                            <button class="btn-secondary" onclick="selectAllTopics()">✓ Выбрать все</button>
+                            <button class="btn-secondary" onclick="deselectAllTopics()">✗ Снять выбор</button>
+                            <div id="classification-topics-list" class="topics-checkboxes">
+                                <div class="loading">Загрузка тем...</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>📺 Выбор каналов для классификации</h4>
+                        <div class="channels-selection">
+                            <button class="btn-secondary" onclick="selectAllChannels()">✓ Выбрать все</button>
+                            <button class="btn-secondary" onclick="deselectAllChannels()">✗ Снять выбор</button>
+                            <div id="classification-channels-list" class="topics-checkboxes">
+                                <div class="loading">Загрузка каналов...</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section">
+                        <h4>➕ Добавление тем</h4>
+                        <button class="btn-secondary" onclick="showAddTopicModal()">
+                            ➕ Добавить новую тему
+                        </button>
+                        <button class="btn-secondary" onclick="addDefaultTopics()">
+                            📋 Добавить предустановленные темы
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Прогресс и логи -->
+                <div class="indexing-progress" id="classification-progress" style="display: none;">
+                    <div class="progress-header">
+                        <h4>📊 Прогресс классификации</h4>
+                        <div class="progress-info">
+                            <span id="classification-progress-text">0 / 0</span>
+                            <span id="classification-progress-percentage">0%</span>
+                        </div>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar" id="classification-progress-bar">
+                            <div class="progress-fill" id="classification-progress-fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="progress-details">
+                        <div class="detail-item">
+                            <span class="label">Обработано сообщений:</span>
+                            <span id="classification-processed-count">0</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Классифицировано:</span>
+                            <span id="classification-classified-count">0</span>
+                        </div>
+                        <div class="detail-item">
+                            <span class="label">Без темы:</span>
+                            <span id="classification-unclassified-count">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Логи процесса -->
+                <div class="indexing-logs" id="classification-logs" style="display: none;">
+                    <h4>📋 Логи процесса классификации</h4>
+                    <div class="logs-container" id="classification-logs-container">
+                        <!-- Логи будут добавляться динамически -->
+                    </div>
+                    <div class="logs-controls">
+                        <button class="btn-secondary" onclick="clearClassificationLogs()">🗑️ Очистить логи</button>
+                        <button class="btn-secondary" onclick="exportClassificationLogs()">💾 Экспорт логов</button>
+                    </div>
+                </div>
+                
+                <!-- Кнопки управления -->
+                <div class="indexing-controls">
+                    <button id="start-classification-btn" class="btn-primary" onclick="runClassification()">
+                        🚀 Запустить классификацию
+                    </button>
+                    <button id="stop-classification-btn" class="btn-danger" onclick="stopClassification()" style="display: none;">
+                        ⏹️ Остановить
+                    </button>
+                    <button id="export-classification-btn" class="btn-secondary" onclick="exportClassificationResults()">
+                        💾 Экспорт результатов
+                    </button>
+                    <button class="btn-secondary" onclick="closeClassificationModal()">
+                        ✕ Закрыть окно
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </body>

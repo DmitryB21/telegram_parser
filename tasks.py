@@ -123,7 +123,7 @@ def get_task_status(task_id: str) -> Dict[str, Any]:
     
     return status_data
 
-async def parse_single_channel_async(channel_info: dict, limit: int, task_id: str = None, channel_index: int = 0, total_channels: int = 1):
+async def parse_single_channel_async(channel_info: dict, limit: int, days_back: int = 0, task_id: str = None, channel_index: int = 0, total_channels: int = 1):
     """Асинхронное парсинг одного канала с детальным логированием"""
     config = get_config()
     POSTGRES_DSN = config['postgresql']['dsn']
@@ -238,7 +238,8 @@ async def parse_single_channel_async(channel_info: dict, limit: int, task_id: st
         # Вызываем parse_channel_complete с правильными параметрами
         result = await parser.parse_channel_complete(
             channel_identifier_to_use,  # Используем username или ID
-            limit=limit
+            limit=limit,
+            days_back=days_back
         )
         
         if not result['success']:
@@ -400,17 +401,18 @@ async def parse_single_channel_async(channel_info: dict, limit: int, task_id: st
         logger.info(f"🔧 Ресурсы для задачи {channel_display_name} освобождены.")
 
 @huey.task()
-def run_single_channel_parse(channel_info: dict, limit: int, task_id: str = None):
+def run_single_channel_parse(channel_info: dict, limit: int, days_back: int = 0, task_id: str = None):
     """Задача Huey для парсинга одного канала"""
-    return asyncio.run(parse_single_channel_async(channel_info, limit, task_id))
+    return asyncio.run(parse_single_channel_async(channel_info, limit, days_back, task_id))
 
 @huey.task()
-def orchestrate_parsing_from_file(source_file_path: str, limit_per_channel: int = None, channel_limit: int = None, task_id: str = None):
+def orchestrate_parsing_from_file(source_file_path: str, limit_per_channel: int = None, channel_limit: int = None, days_back: int = 0, task_id: str = None):
     """Оркестрация парсинга из CSV файла с детальным прогрессом"""
     
     logger.info(f"🚀 Запуск оркестрации парсинга из файла: {source_file_path}")
     logger.info(f"   📊 Лимит сообщений на канал: {limit_per_channel or 'не установлен'}")
     logger.info(f"   📈 Лимит каналов: {channel_limit or 'не установлен'}")
+    logger.info(f"   📅 Период парсинга: {days_back if days_back > 0 else 'за все время'}")
     
     if task_id:
         update_task_status(task_id, 'running', {
@@ -467,7 +469,7 @@ def orchestrate_parsing_from_file(source_file_path: str, limit_per_channel: int 
             subtask_id = f"{task_id}_channel_{i}" if task_id else None
             
             # Планирование задачи для каждого канала (поддержка username или id)
-            run_single_channel_parse(channel_info, limit_per_channel, subtask_id)
+            run_single_channel_parse(channel_info, limit_per_channel, days_back, subtask_id)
             scheduled_count += 1
             
             channel_label = channel_info.get('username') or channel_info.get('title') or channel_info.get('name') or channel_info.get('id') or 'Unknown'
@@ -501,16 +503,18 @@ def orchestrate_parsing_from_file(source_file_path: str, limit_per_channel: int 
         })
 
 @huey.task()
-def orchestrate_adhoc_parsing(channels: list, limit_per_channel: int = None, task_id: str = None):
+def orchestrate_adhoc_parsing(channels: list, limit_per_channel: int = None, days_back: int = 0, task_id: str = None):
     """Оркестрация ad-hoc парсинга с детальным прогрессом"""
     
     logger.info(f"🚀 Запуск ad-hoc оркестрации для {len(channels)} каналов.")
+    logger.info(f"   📅 Период парсинга: {days_back if days_back > 0 else 'за все время'}")
     
     if task_id:
         update_task_status(task_id, 'running', {
             'stage': 'validating_channels',
             'total_channels': len(channels),
-            'limit_per_channel': limit_per_channel
+            'limit_per_channel': limit_per_channel,
+            'days_back': days_back
         })
 
     scheduled_count = 0
@@ -526,7 +530,7 @@ def orchestrate_adhoc_parsing(channels: list, limit_per_channel: int = None, tas
             # Создание уникального ID подзадачи
             subtask_id = f"{task_id}_adhoc_{i}" if task_id else None
             
-            run_single_channel_parse(channel_data, limit_per_channel, subtask_id)
+            run_single_channel_parse(channel_data, limit_per_channel, days_back, subtask_id)
             
             channel_name = channel_data.get('title', channel_data.get('id', 'Unknown'))
             scheduled_count += 1
