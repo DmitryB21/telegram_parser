@@ -20,23 +20,39 @@ logger = logging.getLogger(__name__)
 async def _fetch_messages(conn, limit: int = 1000, since: Optional[str] = None):
     where = []
     params = []
+    param_count = 0
+    
+    # Базовые условия
+    base_where = [
+        "m.text_content IS NOT NULL",
+        "m.text_content != ''",
+        "LENGTH(m.text_content) >= 10"
+    ]
+    
+    # Условие для пропуска уже проиндексированных
+    base_where.append("NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.message_id = m.id)")
+    
     if since:
-        where.append("m.published_at >= $1")
+        param_count += 1
+        base_where.append(f"m.published_at >= ${param_count}")
         params.append(datetime.fromisoformat(since))
-    where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+    
+    where_sql = " AND ".join(base_where)
+    
+    param_count += 1
+    limit_param = f"${param_count}"
+    params.append(limit)
+    
     sql = f"""
         SELECT m.id as message_id, m.channel_id, m.text_content as text, m.published_at
         FROM messages m
-        LEFT JOIN embeddings e ON m.id = e.message_id
-        WHERE e.message_id IS NULL
-        AND m.text_content IS NOT NULL 
-        AND m.text_content != '' 
-        AND LENGTH(m.text_content) >= 10
-        {where_sql}
+        WHERE {where_sql}
         ORDER BY m.published_at ASC
-        LIMIT {limit}
+        LIMIT {limit_param}
     """
+    logger.debug(f"🔍 Выполняем запрос для получения сообщений: {sql[:200]}...")
     rows = await conn.fetch(sql, *params)
+    logger.info(f"📋 Получено {len(rows)} сообщений из базы данных для индексации")
     return rows
 
 

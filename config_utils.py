@@ -9,12 +9,27 @@ from dotenv import load_dotenv, dotenv_values
 # Гарантированно загружаем .env из корня проекта и по умолчанию из CWD
 _current_dir = os.path.dirname(os.path.abspath(__file__))
 _project_root = os.path.dirname(_current_dir)
-_env_path = os.path.join(_project_root, '.env')
-if os.path.exists(_env_path):
-    load_dotenv(dotenv_path=_env_path)
+
+# Пробуем несколько путей для .env файла (сначала текущая директория, потом родительская)
+_env_paths = [
+    os.path.join(_current_dir, '.env'),  # Текущая директория модуля (telegram_parser/.env)
+    os.path.join(_project_root, '.env'),  # Родительская директория (PythonProject/.env)
+    os.path.join(os.getcwd(), '.env'),    # Рабочая директория
+]
+
+_env_path = None
+for path in _env_paths:
+    if os.path.exists(path):
+        _env_path = path
+        load_dotenv(dotenv_path=path, override=True)
+        break
+
 # Дополнительно пробуем стандартный поиск (CWD и выше)
-load_dotenv()
-_raw_env_values = dotenv_values(_env_path) if os.path.exists(_env_path) else {}
+if not _env_path:
+    load_dotenv()
+    _env_path = os.path.join(os.getcwd(), '.env')
+
+_raw_env_values = dotenv_values(_env_path) if _env_path and os.path.exists(_env_path) else {}
 # Удаляем возможный BOM у первого ключа (Windows UTF-8 BOM)
 _env_file_values = { (k.lstrip('\ufeff') if isinstance(k, str) else k): v for k, v in _raw_env_values.items() }
 

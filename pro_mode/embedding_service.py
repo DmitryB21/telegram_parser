@@ -31,9 +31,9 @@ class EmbeddingProvider:
 class LocalEmbeddingProvider(EmbeddingProvider):
     """Локальный провайдер эмбеддингов на основе sentence-transformers"""
     
-    def __init__(self, model_name: str = 'sberbank-ai/sbert_large_nlu_ru'):
+    def __init__(self, model_name: str = 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'):
         super().__init__(model_name)
-        self.dimension = 1024  # Правильная размерность для sberbank-ai/sbert_large_nlu_ru
+        self.dimension = 384  # Правильная размерность для paraphrase-multilingual-MiniLM-L12-v2
         self._model = None
         self._model_lock = None
     
@@ -149,26 +149,83 @@ class QdrantManager:
         self.collection_name = "telegram_messages"
     
     async def create_collection(self, vector_size: int):
-        """Создать коллекцию в Qdrant"""
+        """Создать коллекцию в Qdrant или пересоздать, если размерность не совпадает"""
         import asyncio
         
         max_retries = 3
         for attempt in range(max_retries):
             try:
-                # Проверим наличие, создадим при необходимости
+                # Проверим наличие коллекции
                 collections = self.client.get_collections().collections
-                if any(c.name == self.collection_name for c in collections):
-                    logger.info(f"Коллекция {self.collection_name} уже существует")
-                    return
-                self.client.create_collection(
-                    collection_name=self.collection_name,
-                    vectors_config=VectorParams(
-                        size=vector_size,
-                        distance=Distance.COSINE
+                collection_exists = any(c.name == self.collection_name for c in collections)
+                
+                if collection_exists:
+                    # Проверяем размерность существующей коллекции
+                    try:
+                        collection_info = self.client.get_collection(self.collection_name)
+                        # Получаем размерность - поддерживаем разные структуры API
+                        try:
+                            # Новый формат API
+                            existing_size = collection_info.config.params.vectors.size
+                        except AttributeError:
+                            try:
+                                # Альтернативный формат
+                                existing_size = collection_info.config.vectors.size
+                            except AttributeError:
+                                # Если не удалось получить размерность, пересоздаем коллекцию
+                                raise ValueError("Не удалось определить размерность коллекции")
+                        
+                        if existing_size != vector_size:
+                            logger.warning(
+                                f"⚠️ Размерность коллекции {self.collection_name} не совпадает: "
+                                f"ожидается {vector_size}, найдено {existing_size}. "
+                                f"Пересоздаю коллекцию..."
+                            )
+                            # Удаляем старую коллекцию
+                            self.client.delete_collection(collection_name=self.collection_name)
+                            logger.info(f"🗑️ Старая коллекция {self.collection_name} удалена")
+                            # Создаем новую с правильной размерностью
+                            self.client.create_collection(
+                                collection_name=self.collection_name,
+                                vectors_config=VectorParams(
+                                    size=vector_size,
+                                    distance=Distance.COSINE
+                                )
+                            )
+                            logger.info(f"✅ Коллекция {self.collection_name} пересоздана с размерностью {vector_size}")
+                        else:
+                            logger.info(f"✅ Коллекция {self.collection_name} существует с правильной размерностью {vector_size}")
+                        return
+                    except Exception as e:
+                        logger.warning(f"⚠️ Не удалось проверить размерность коллекции: {e}. Пересоздаю...")
+                        # Пытаемся удалить и пересоздать
+                        try:
+                            if self.client.collection_exists(collection_name=self.collection_name):
+                                self.client.delete_collection(collection_name=self.collection_name)
+                                logger.info(f"🗑️ Коллекция {self.collection_name} удалена для пересоздания")
+                        except Exception as del_e:
+                            logger.warning(f"⚠️ Ошибка при удалении коллекции: {del_e}")
+                        # Создаем новую
+                        self.client.create_collection(
+                            collection_name=self.collection_name,
+                            vectors_config=VectorParams(
+                                size=vector_size,
+                                distance=Distance.COSINE
+                            )
+                        )
+                        logger.info(f"✅ Коллекция {self.collection_name} создана с размерностью {vector_size}")
+                        return
+                else:
+                    # Коллекции нет, создаем новую
+                    self.client.create_collection(
+                        collection_name=self.collection_name,
+                        vectors_config=VectorParams(
+                            size=vector_size,
+                            distance=Distance.COSINE
+                        )
                     )
-                )
-                logger.info(f"Коллекция {self.collection_name} создана")
-                return
+                    logger.info(f"✅ Коллекция {self.collection_name} создана с размерностью {vector_size}")
+                    return
             except Exception as e:
                 logger.warning(f"Попытка {attempt + 1}/{max_retries} создания коллекции неудачна: {e}")
                 if attempt < max_retries - 1:
@@ -309,20 +366,10 @@ class EmbeddingService:
             # Если по каким-то причинам структура конфигурации неожиданная, используем значения по умолчанию
             pass
 
-        # Используем локальный провайдер, если нет API ключа OpenAI
-        if api_key and api_key.strip() and api_key != 'ENV:OPENAI_API_KEY':
-            try:
-                self.provider = OpenAIEmbeddingProvider(
-                    api_key=api_key,
-                    model_name=embedding_model
-                )
-                logger.info("Используется OpenAI провайдер эмбеддингов")
-            except Exception as e:
-                logger.warning(f"Не удалось инициализировать OpenAI: {e}. Используется локальный провайдер.")
-                self.provider = LocalEmbeddingProvider()
-        else:
-            logger.info("API ключ OpenAI не найден или пустой. Используется локальный провайдер эмбеддингов")
-            self.provider = LocalEmbeddingProvider()
+        # Для индексации всегда используем локальный провайдер (OpenAI недоступен в России)
+        # OpenAI может использоваться только для классификации через Yandex Cloud AI
+        logger.info("Используется локальный провайдер эмбеддингов для индексации (sentence-transformers)")
+        self.provider = LocalEmbeddingProvider()
         self.qdrant = QdrantManager(
             host=qdrant_host,
             port=qdrant_port
@@ -349,11 +396,12 @@ class EmbeddingService:
             
             # Сохраняем в Qdrant (используем message_id как числовой ID)
             await self.qdrant.upsert_embedding(message_id, embedding, payload)
+            logger.debug(f"✅ Эмбеддинг для сообщения {message_id} добавлен в Qdrant")
             
             # Сохраняем метаданные в PostgreSQL
             await self._save_embedding_metadata(message_id, embedding)
             
-            logger.info(f"Сообщение {message_id} обработано и добавлено в Qdrant")
+            logger.info(f"✅ Сообщение {message_id} успешно обработано: эмбеддинг добавлен в Qdrant и метаданные сохранены в PostgreSQL")
             return str(message_id)
             
         except Exception as e:
@@ -384,6 +432,17 @@ class EmbeddingService:
             
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
             
+            # Проверяем, существует ли сообщение в базе
+            message_exists = await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE id = $1)",
+                message_id
+            )
+            
+            if not message_exists:
+                logger.warning(f"⚠️ Сообщение {message_id} не найдено в таблице messages, пропускаем сохранение метаданных")
+                await conn.close()
+                return
+            
             # Сохраняем запись о том, что эмбеддинг создан
             await conn.execute("""
                 INSERT INTO embeddings (message_id, model, vector_id, embedding_dim)
@@ -400,10 +459,12 @@ class EmbeddingService:
             )
             
             await conn.close()
-            logger.debug(f"Метаданные эмбеддинга для сообщения {message_id} сохранены в PostgreSQL")
+            logger.debug(f"✅ Метаданные эмбеддинга для сообщения {message_id} сохранены в PostgreSQL")
             
         except Exception as e:
-            logger.error(f"Ошибка сохранения метаданных эмбеддинга: {e}")
+            logger.error(f"❌ Ошибка сохранения метаданных эмбеддинга для сообщения {message_id}: {e}")
+            import traceback
+            logger.debug(f"Трассировка: {traceback.format_exc()}")
 
 # Глобальный экземпляр сервиса
 embedding_service = EmbeddingService()

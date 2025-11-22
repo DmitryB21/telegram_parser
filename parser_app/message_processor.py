@@ -20,7 +20,15 @@ class MessageProcessor:
             return "document"
         if message.text:
             return "text"
-        return "other_media"
+
+    @staticmethod
+    def _fix_date(date_obj):
+        """Форматирует дату в ISO формат с UTC"""
+        if not date_obj:
+            return None
+            
+        # Просто возвращаем дату в ISO формате с UTC
+        return date_obj.isoformat() + "Z"
 
     @staticmethod
     def process_message(message: Message) -> Dict[str, Any]:
@@ -88,7 +96,7 @@ class MessageProcessor:
             "channel_id": message.chat.id if message.chat else None,
             "message_id": message.id,
             "text": text_content,
-            "date": message.date.isoformat() if message.date else None,
+            "date": MessageProcessor._fix_date(message.date) if message.date else None,
             "content_type": content_type,
             "views": message.views or 0,
             "forwards": message.forwards or 0,

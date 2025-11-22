@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+import json
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
 import asyncpg
@@ -98,8 +99,8 @@ class ProModeService:
             logger.error(f"Ошибка семантического поиска: {e}")
             raise
     
-    async def get_trending_topics(self, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
-        """Получить трендовые темы с расширенной аналитикой"""
+    async def get_trending_events(self, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
+        """Получить трендовые события (кластеры) с расширенной аналитикой"""
         try:
             config = get_config()
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
@@ -118,65 +119,78 @@ class ProModeService:
                 date_from = datetime.now() - timedelta(days=1)
                 prev_period_from = datetime.now() - timedelta(days=2)
             
-            # Получаем трендовые темы с динамикой
+            # Получаем трендовые события с динамикой
+            # Группируем по событиям (dedup_clusters), а не по темам
             query = """
                 WITH current_period AS (
                     SELECT 
-                        t.id, 
-                        t.name, 
-                        t.color, 
-                        t.description,
-                        COUNT(DISTINCT mt.message_id) as mention_count,
-                        AVG(mt.score) as avg_score,
+                        dc.cluster_id,
+                        dc.id as event_id,
+                        dc.title, 
+                        dc.summary,
+                        dc.primary_topic_id,
+                        COALESCE(t.name, 'Без темы') as topic_name,
+                        COALESCE(t.color, '#808080') as topic_color,
+                        COUNT(DISTINCT cm.message_id) as message_count,
+                        AVG(cm.similarity_score) as avg_similarity,
                         COUNT(DISTINCT m.channel_id) as channel_count,
                         SUM(COALESCE(m.views_count, 0)) as total_views,
-                        SUM(COALESCE(m.forwards_count, 0)) as total_forwards
-                    FROM topics t
-                    JOIN message_topics mt ON t.id = mt.topic_id
-                    JOIN messages m ON mt.message_id = m.id
+                        SUM(COALESCE(m.forwards_count, 0)) as total_forwards,
+                        MIN(m.published_at) as first_mention_at,
+                        MAX(m.published_at) as last_mention_at
+                    FROM dedup_clusters dc
+                    JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                    JOIN messages m ON cm.message_id = m.id
+                    LEFT JOIN topics t ON dc.primary_topic_id = t.id
                     WHERE m.published_at >= $1
-                    GROUP BY t.id, t.name, t.color, t.description
+                    GROUP BY dc.cluster_id, dc.id, dc.title, dc.summary, dc.primary_topic_id, t.name, t.color
+                    HAVING COUNT(DISTINCT cm.message_id) >= 2  -- Минимум 2 сообщения для значимого события
                 ),
                 previous_period AS (
                     SELECT 
-                        t.id,
-                        COUNT(DISTINCT mt.message_id) as prev_mention_count,
-                        AVG(mt.score) as prev_avg_score,
+                        dc.cluster_id,
+                        COUNT(DISTINCT cm.message_id) as prev_message_count,
+                        AVG(cm.similarity_score) as prev_avg_similarity,
                         COUNT(DISTINCT m.channel_id) as prev_channel_count,
                         SUM(COALESCE(m.views_count, 0)) as prev_total_views,
                         SUM(COALESCE(m.forwards_count, 0)) as prev_total_forwards
-                    FROM topics t
-                    JOIN message_topics mt ON t.id = mt.topic_id
-                    JOIN messages m ON mt.message_id = m.id
+                    FROM dedup_clusters dc
+                    JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                    JOIN messages m ON cm.message_id = m.id
                     WHERE m.published_at >= $2 AND m.published_at < $1
-                    GROUP BY t.id
+                    GROUP BY dc.cluster_id
                 )
                 SELECT 
-                    cp.id, 
-                    cp.name, 
-                    cp.color, 
-                    cp.description,
-                    cp.mention_count, 
-                    cp.avg_score, 
+                    cp.cluster_id,
+                    cp.event_id,
+                    cp.title, 
+                    cp.summary,
+                    cp.primary_topic_id,
+                    cp.topic_name,
+                    cp.topic_color,
+                    cp.message_count, 
+                    cp.avg_similarity, 
                     cp.channel_count,
                     cp.total_views, 
                     cp.total_forwards,
-                    COALESCE(pp.prev_mention_count, 0) as prev_mention_count,
-                    COALESCE(pp.prev_avg_score, 0) as prev_avg_score,
+                    cp.first_mention_at,
+                    cp.last_mention_at,
+                    COALESCE(pp.prev_message_count, 0) as prev_message_count,
+                    COALESCE(pp.prev_avg_similarity, 0) as prev_avg_similarity,
                     COALESCE(pp.prev_channel_count, 0) as prev_channel_count,
                     COALESCE(pp.prev_total_views, 0) as prev_total_views,
                     COALESCE(pp.prev_total_forwards, 0) as prev_total_forwards,
                     CASE 
-                        WHEN COALESCE(pp.prev_mention_count, 0) = 0 THEN 100.0
-                        ELSE CAST(((cp.mention_count::float - pp.prev_mention_count::float) / pp.prev_mention_count::float) * 100::float AS NUMERIC(10,1))
+                        WHEN COALESCE(pp.prev_message_count, 0) = 0 THEN 100.0
+                        ELSE CAST(((cp.message_count::float - pp.prev_message_count::float) / pp.prev_message_count::float) * 100::float AS NUMERIC(10,1))
                     END as growth_percentage,
                     CASE 
-                        WHEN COALESCE(pp.prev_avg_score, 0) = 0 THEN 0.0
-                        ELSE CAST((cp.avg_score - pp.prev_avg_score)::float AS NUMERIC(10,3))
-                    END as score_change
+                        WHEN COALESCE(pp.prev_avg_similarity, 0) = 0 THEN 0.0
+                        ELSE CAST((cp.avg_similarity - pp.prev_avg_similarity)::float AS NUMERIC(10,3))
+                    END as similarity_change
                 FROM current_period cp
-                LEFT JOIN previous_period pp ON cp.id = pp.id
-                ORDER BY cp.mention_count DESC, cp.avg_score DESC
+                LEFT JOIN previous_period pp ON cp.cluster_id = pp.cluster_id
+                ORDER BY cp.message_count DESC, cp.total_views DESC
                 LIMIT $3
             """
             
@@ -196,30 +210,36 @@ class ProModeService:
                     trend_icon = '➡️'
                 
                 # Рассчитываем популярность (комбинированная метрика)
+                # Для событий используем другие веса: больше внимания к количеству сообщений и просмотров
                 popularity_score = (
-                    row['mention_count'] * 0.4 +
-                    float(row['avg_score']) * 100 * 0.3 +
-                    row['channel_count'] * 0.2 +
-                    min(row['total_views'] / 1000, 100) * 0.1
+                    row['message_count'] * 0.5 +  # Вес 50% - количество сообщений о событии
+                    min(row['total_views'] / 10000, 100) * 0.3 +  # Вес 30% - охват
+                    row['channel_count'] * 2 * 0.15 +  # Вес 15% - количество источников (×2 для усиления)
+                    float(row['avg_similarity']) * 100 * 0.05  # Вес 5% - качество кластеризации
                 )
                 
                 trends.append({
-                    'topic_id': row['id'],
-                    'name': row['name'],
-                    'color': row['color'],
-                    'description': row['description'],
-                    'mention_count': row['mention_count'],
-                    'avg_score': float(row['avg_score']),
+                    'cluster_id': row['cluster_id'],
+                    'event_id': row['event_id'],
+                    'title': row['title'] or 'Без названия',
+                    'summary': row['summary'] or '',
+                    'topic_id': row['primary_topic_id'],
+                    'topic_name': row['topic_name'],
+                    'topic_color': row['topic_color'],
+                    'message_count': row['message_count'],
+                    'avg_similarity': float(row['avg_similarity']),
                     'channel_count': row['channel_count'],
                     'total_views': row['total_views'],
                     'total_forwards': row['total_forwards'],
+                    'first_mention_at': row['first_mention_at'].isoformat() if row['first_mention_at'] else None,
+                    'last_mention_at': row['last_mention_at'].isoformat() if row['last_mention_at'] else None,
                     'growth_percentage': float(row['growth_percentage']),
-                    'score_change': float(row['score_change']),
+                    'similarity_change': float(row['similarity_change']),
                     'trend_direction': trend_direction,
                     'trend_icon': trend_icon,
                     'popularity_score': round(popularity_score, 1),
-                    'prev_mention_count': row['prev_mention_count'],
-                    'prev_avg_score': float(row['prev_avg_score']),
+                    'prev_message_count': row['prev_message_count'],
+                    'prev_avg_similarity': float(row['prev_avg_similarity']),
                     'prev_channel_count': row['prev_channel_count']
                 })
             
@@ -227,8 +247,13 @@ class ProModeService:
             return trends
             
         except Exception as e:
-            logger.error(f"Ошибка получения трендов: {e}")
+            logger.error(f"Ошибка получения трендов событий: {e}")
             raise
+    
+    async def get_trending_topics(self, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
+        """Получить трендовые темы (deprecated, используйте get_trending_events)"""
+        # Оставляем для обратной совместимости, но перенаправляем на события
+        return await self.get_trending_events(period, limit)
     
     async def get_topic_connections(self, topic_id: int, limit: int = 10) -> List[Dict[str, Any]]:
         """Получить связи между темами на основе совместного упоминания в сообщениях"""
@@ -293,8 +318,71 @@ class ProModeService:
             logger.error(f"Ошибка получения связей тем: {e}")
             raise
     
+    async def get_trending_channels_by_event(self, cluster_id: str, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
+        """Получить трендовые каналы по конкретному событию (кластеру)"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Определяем временной диапазон
+            if period == 'daily':
+                date_from = datetime.now() - timedelta(days=1)
+            elif period == 'weekly':
+                date_from = datetime.now() - timedelta(weeks=1)
+            elif period == 'monthly':
+                date_from = datetime.now() - timedelta(days=30)
+            else:
+                date_from = datetime.now() - timedelta(days=1)
+            
+            query = """
+                SELECT 
+                    c.id,
+                    c.name,
+                    c.username,
+                    c.description,
+                    COUNT(DISTINCT m.id) as message_count,
+                    COUNT(DISTINCT cm.message_id) as event_messages,
+                    AVG(cm.similarity_score) as avg_similarity,
+                    SUM(COALESCE(m.views_count, 0)) as total_views,
+                    SUM(COALESCE(m.forwards_count, 0)) as total_forwards,
+                    CAST((AVG(cm.similarity_score) * COUNT(DISTINCT cm.message_id))::float AS NUMERIC(10,1)) as event_activity_score
+                FROM channels c
+                JOIN messages m ON c.id = m.channel_id
+                JOIN cluster_messages cm ON m.id = cm.message_id
+                WHERE cm.cluster_id = $1
+                AND m.published_at >= $2
+                GROUP BY c.id, c.name, c.username, c.description
+                HAVING COUNT(DISTINCT cm.message_id) >= 1
+                ORDER BY event_activity_score DESC, total_views DESC
+                LIMIT $3
+            """
+            
+            rows = await conn.fetch(query, cluster_id, date_from, limit)
+            
+            channels = []
+            for row in rows:
+                channels.append({
+                    'channel_id': row['id'],
+                    'name': row['name'],
+                    'username': row['username'],
+                    'description': row['description'],
+                    'message_count': row['message_count'],
+                    'event_messages': row['event_messages'],
+                    'avg_similarity': float(row['avg_similarity']),
+                    'total_views': row['total_views'],
+                    'total_forwards': row['total_forwards'],
+                    'event_activity_score': float(row['event_activity_score'])
+                })
+            
+            await conn.close()
+            return channels
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения трендовых каналов по событию: {e}")
+            raise
+    
     async def get_trending_channels_by_topic(self, topic_id: int, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
-        """Получить трендовые каналы по конкретной теме"""
+        """Получить трендовые каналы по конкретной теме (legacy метод)"""
         try:
             config = get_config()
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
@@ -357,7 +445,7 @@ class ProModeService:
             raise
     
     async def get_trend_analytics(self, period: str = 'daily') -> Dict[str, Any]:
-        """Получить общую аналитику трендов"""
+        """Получить общую аналитику трендов по событиям"""
         try:
             config = get_config()
             conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
@@ -372,50 +460,53 @@ class ProModeService:
             else:
                 date_from = datetime.now() - timedelta(days=1)
             
-            # Общая статистика по трендам
+            # Общая статистика по событиям (кластерам)
             analytics_query = """
-                WITH topic_stats AS (
+                WITH event_stats AS (
                     SELECT 
-                        t.id,
-                        t.name,
-                        COUNT(DISTINCT mt.message_id) as mention_count,
-                        AVG(mt.score) as avg_score,
+                        dc.cluster_id,
+                        dc.title,
+                        COUNT(DISTINCT cm.message_id) as message_count,
+                        AVG(cm.similarity_score) as avg_similarity,
                         COUNT(DISTINCT m.channel_id) as channel_count,
-                        SUM(m.views_count) as total_views,
-                        SUM(m.forwards_count) as total_forwards
-                    FROM topics t
-                    JOIN message_topics mt ON t.id = mt.topic_id
-                    JOIN messages m ON mt.message_id = m.id
+                        SUM(COALESCE(m.views_count, 0)) as total_views,
+                        SUM(COALESCE(m.forwards_count, 0)) as total_forwards
+                    FROM dedup_clusters dc
+                    JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                    JOIN messages m ON cm.message_id = m.id
                     WHERE m.published_at >= $1
-                    GROUP BY t.id, t.name
+                    GROUP BY dc.cluster_id, dc.title
+                    HAVING COUNT(DISTINCT cm.message_id) >= 2
                 )
                 SELECT 
-                    COUNT(*) as total_active_topics,
-                    SUM(mention_count) as total_mentions,
-                    AVG(avg_score) as avg_quality_score,
+                    COUNT(*) as total_active_events,
+                    SUM(message_count) as total_messages,
+                    AVG(avg_similarity) as avg_similarity,
                     SUM(channel_count) as total_active_channels,
                     SUM(total_views) as total_views,
                     SUM(total_forwards) as total_forwards,
-                    MAX(mention_count) as max_mentions,
-                    MIN(mention_count) as min_mentions
-                FROM topic_stats
+                    MAX(message_count) as max_messages,
+                    MIN(message_count) as min_messages,
+                    AVG(message_count) as avg_messages_per_event
+                FROM event_stats
             """
             
             analytics_row = await conn.fetchrow(analytics_query, date_from)
             
-            # Топ-5 самых активных тем
-            top_topics_query = """
-                SELECT t.name, COUNT(DISTINCT mt.message_id) as mention_count
-                FROM topics t
-                JOIN message_topics mt ON t.id = mt.topic_id
-                JOIN messages m ON mt.message_id = m.id
+            # Топ-5 самых активных событий
+            top_events_query = """
+                SELECT dc.title, COUNT(DISTINCT cm.message_id) as message_count
+                FROM dedup_clusters dc
+                JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                JOIN messages m ON cm.message_id = m.id
                 WHERE m.published_at >= $1
-                GROUP BY t.id, t.name
-                ORDER BY mention_count DESC
+                GROUP BY dc.cluster_id, dc.title
+                HAVING COUNT(DISTINCT cm.message_id) >= 2
+                ORDER BY message_count DESC
                 LIMIT 5
             """
             
-            top_topics_rows = await conn.fetch(top_topics_query, date_from)
+            top_events_rows = await conn.fetch(top_events_query, date_from)
             
             # Топ-5 самых активных каналов
             top_channels_query = """
@@ -434,15 +525,16 @@ class ProModeService:
             
             return {
                 'period': period,
-                'total_active_topics': analytics_row['total_active_topics'],
-                'total_mentions': analytics_row['total_mentions'],
-                'avg_quality_score': float(analytics_row['avg_quality_score']),
-                'total_active_channels': analytics_row['total_active_channels'],
-                'total_views': analytics_row['total_views'],
-                'total_forwards': analytics_row['total_forwards'],
-                'max_mentions': analytics_row['max_mentions'],
-                'min_mentions': analytics_row['min_mentions'],
-                'top_topics': [{'name': row['name'], 'mention_count': row['mention_count']} for row in top_topics_rows],
+                'total_active_events': analytics_row['total_active_events'] or 0,
+                'total_messages': analytics_row['total_messages'] or 0,
+                'avg_similarity': float(analytics_row['avg_similarity'] or 0),
+                'total_active_channels': analytics_row['total_active_channels'] or 0,
+                'total_views': analytics_row['total_views'] or 0,
+                'total_forwards': analytics_row['total_forwards'] or 0,
+                'max_messages': analytics_row['max_messages'] or 0,
+                'min_messages': analytics_row['min_messages'] or 0,
+                'avg_messages_per_event': float(analytics_row['avg_messages_per_event'] or 0),
+                'top_events': [{'name': row['title'] or 'Без названия', 'message_count': row['message_count']} for row in top_events_rows],
                 'top_channels': [{'name': row['name'], 'message_count': row['message_count']} for row in top_channels_rows]
             }
             

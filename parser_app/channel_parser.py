@@ -150,12 +150,53 @@ class ChannelParser:
     async def _iter_messages(self, chat: Chat, limit: int = None, days_back: int = 0) -> AsyncGenerator[Message, None]:
         client = await self.client_manager.get_client()
         
-        # Если указан период парсинга, вычисляем дату начала
-        offset_date = None
+        # Если указан период парсинга, вычисляем дату начала и конца
+        start_date = None
+        end_date = None
         if days_back > 0:
             from datetime import datetime, timedelta
-            offset_date = datetime.now() - timedelta(days=days_back)
-            logger.info(f"   📅 Парсинг сообщений с {offset_date.strftime('%Y-%m-%d %H:%M:%S')}")
+            # Pyrogram возвращает даты в местном времени (UTC+3), поэтому используем local time
+            end_date = datetime.now()
+            start_date = end_date - timedelta(days=days_back)
+            logger.info(f"   📅 Парсинг сообщений с {start_date.strftime('%Y-%m-%d %H:%M:%S')} Local по {end_date.strftime('%Y-%m-%d %H:%M:%S')} Local")
         
-        async for message in client.get_chat_history(chat.id, limit=limit, offset_date=offset_date):
+        # Сначала собираем сообщения, затем фильтруем
+        messages = []
+        message_count = 0
+        
+        # Парсим сообщения без фильтрации (сначала получаем самые свежие)
+        async for message in client.get_chat_history(chat.id, limit=limit * 3 if limit else None):  # Берем в 3 раза больше для фильтрации
+            messages.append(message)
+            message_count += 1
+            
+            # Останавливаемся если достигли лимита * 3 (для последующей фильтрации)
+            if limit and message_count >= limit * 3:
+                break
+        
+        logger.info(f"   📊 Получено {len(messages)} сообщений для фильтрации")
+        
+        # Теперь фильтруем по дате и применяем лимит
+        filtered_count = 0
+        for message in messages:
+            # Если указан период, фильтруем по дате
+            if start_date is not None and end_date is not None:
+                if message.date:
+                    # Конвертируем дату сообщения в UTC для сравнения
+                    # message.date уже в UTC, но может иметь timezone info
+                    if message.date.tzinfo is not None:
+                        message_utc = message.date.replace(tzinfo=None)
+                    else:
+                        message_utc = message.date
+                    
+                    # Проверяем, что сообщение в нужном диапазоне
+                    if message_utc < start_date or message_utc > end_date:
+                        continue  # Пропускаем сообщения вне диапазона
+            
             yield message
+            filtered_count += 1
+            
+            # Останавливаемся если достигли лимита
+            if limit and filtered_count >= limit:
+                break
+        
+        logger.info(f"   📊 После фильтрации: {filtered_count} сообщений")

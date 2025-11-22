@@ -296,9 +296,9 @@
         </div>
 
         <div class="trends-section">
-            <h3>🔥 Топ тренды</h3>
+            <h3>🔥 Топ события</h3>
             <div id="trends-list">
-                <div class="loading">Загрузка трендов...</div>
+                <div class="loading">Загрузка событий...</div>
             </div>
         </div>
     </div>
@@ -367,33 +367,33 @@
                     
                     analyticsGrid.innerHTML = `
                         <div class="analytics-card">
-                            <h3>Активные темы</h3>
-                            <div class="value">${analytics.total_active_topics}</div>
+                            <h3>Активные события</h3>
+                            <div class="value">${analytics.total_active_events || 0}</div>
                             <div class="subtitle">за ${getPeriodText(currentPeriod)}</div>
                         </div>
                         <div class="analytics-card">
-                            <h3>Всего упоминаний</h3>
-                            <div class="value">${analytics.total_mentions}</div>
-                            <div class="subtitle">сообщений</div>
+                            <h3>Всего сообщений</h3>
+                            <div class="value">${analytics.total_messages || 0}</div>
+                            <div class="subtitle">по событиям</div>
                         </div>
                         <div class="analytics-card">
-                            <h3>Средний score</h3>
-                            <div class="value">${analytics.avg_quality_score.toFixed(2)}</div>
-                            <div class="subtitle">качество классификации</div>
+                            <h3>Средняя схожесть</h3>
+                            <div class="value">${(analytics.avg_similarity || 0).toFixed(2)}</div>
+                            <div class="subtitle">качество кластеризации</div>
                         </div>
                         <div class="analytics-card">
                             <h3>Активные каналы</h3>
-                            <div class="value">${analytics.total_active_channels}</div>
+                            <div class="value">${analytics.total_active_channels || 0}</div>
                             <div class="subtitle">источников</div>
                         </div>
                         <div class="analytics-card">
                             <h3>Просмотры</h3>
-                            <div class="value">${formatNumber(analytics.total_views)}</div>
+                            <div class="value">${formatNumber(analytics.total_views || 0)}</div>
                             <div class="subtitle">общий охват</div>
                         </div>
                         <div class="analytics-card">
                             <h3>Пересылки</h3>
-                            <div class="value">${formatNumber(analytics.total_forwards)}</div>
+                            <div class="value">${formatNumber(analytics.total_forwards || 0)}</div>
                             <div class="subtitle">вирусность</div>
                         </div>
                     `;
@@ -420,27 +420,35 @@
                         
                         const rankClass = index < 3 ? 'top-3' : '';
                         
+                        const eventTitle = trend.title || 'Без названия';
+                        const eventSummary = trend.summary ? (trend.summary.length > 100 ? trend.summary.substring(0, 100) + '...' : trend.summary) : '';
+                        const topicName = trend.topic_name || 'Без темы';
+                        const topicColor = trend.topic_color || '#808080';
+                        
                         trendItem.innerHTML = `
                             <div class="trend-rank ${rankClass}">${index + 1}</div>
                             <div class="trend-info">
-                                <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
-                                <div class="trend-description">${trend.description || ''}</div>
+                                <div class="trend-name" style="color: ${topicColor}">${escapeHtml(eventTitle)}</div>
+                                ${eventSummary ? `<div class="trend-description">${escapeHtml(eventSummary)}</div>` : ''}
+                                <div style="font-size: 11px; color: #999; margin-bottom: 5px;">
+                                    <span style="color: ${topicColor}">📁 ${topicName}</span>
+                                </div>
                                 <div class="trend-metrics">
                                     <div class="trend-metric">
                                         <span class="icon">💬</span>
-                                        <span>${trend.mention_count} упоминаний</span>
+                                        <span>${trend.message_count || 0} сообщений</span>
                                     </div>
                                     <div class="trend-metric">
                                         <span class="icon">📺</span>
-                                        <span>${trend.channel_count} каналов</span>
+                                        <span>${trend.channel_count || 0} каналов</span>
                                     </div>
                                     <div class="trend-metric">
                                         <span class="icon">👁️</span>
-                                        <span>${formatNumber(trend.total_views)} просмотров</span>
+                                        <span>${formatNumber(trend.total_views || 0)} просмотров</span>
                                     </div>
                                     <div class="trend-metric">
                                         <span class="icon">📊</span>
-                                        <span>Score: ${trend.avg_score.toFixed(2)}</span>
+                                        <span>Схожесть: ${(trend.avg_similarity || 0).toFixed(2)}</span>
                                     </div>
                                 </div>
                             </div>
@@ -449,11 +457,11 @@
                                 <span>${trend.growth_percentage > 0 ? '+' : ''}${trend.growth_percentage}%</span>
                             </div>
                             <div class="trend-actions">
-                                <button class="trend-btn" onclick="showTopicConnections(${trend.topic_id}, '${trend.name}')">
-                                    🔗 Связи
-                                </button>
-                                <button class="trend-btn" onclick="showTopicChannels(${trend.topic_id}, '${trend.name}')">
+                                <button class="trend-btn" onclick="showEventChannels('${trend.cluster_id}', '${escapeHtml(eventTitle)}')">
                                     📺 Каналы
+                                </button>
+                                <button class="trend-btn" onclick="window.location.href='/pro/feed?cluster_id=${trend.cluster_id}'">
+                                    🔗 Детали
                                 </button>
                             </div>
                         `;
@@ -512,19 +520,19 @@
             }
         }
 
-        // Показать каналы темы
-        async function showTopicChannels(topicId, topicName) {
-            currentTopicId = topicId;
+        // Показать каналы события
+        async function showEventChannels(clusterId, eventTitle) {
+            currentTopicId = clusterId;
             const modal = document.getElementById('connections-modal');
             const title = document.getElementById('connections-title');
             const list = document.getElementById('connections-list');
             
-            title.textContent = `Каналы темы "${topicName}"`;
+            title.textContent = `Каналы события "${eventTitle}"`;
             modal.style.display = 'block';
             list.innerHTML = '<div class="loading">Загрузка каналов...</div>';
             
             try {
-                const response = await fetch(`/pro/api/trends/channels/${topicId}?period=${currentPeriod}&limit=20`);
+                const response = await fetch(`/pro/api/trends/channels/${clusterId}?period=${currentPeriod}&limit=20`);
                 const data = await response.json();
                 
                 if (data.channels) {
@@ -539,13 +547,59 @@
                         const channelItem = document.createElement('div');
                         channelItem.className = 'connection-item';
                         channelItem.innerHTML = `
-                            <div class="connection-strength">${channel.topic_activity_score}</div>
+                            <div class="connection-strength">${(channel.event_activity_score || 0).toFixed(1)}</div>
                             <div class="connection-name">
                                 <div style="font-weight: bold;">${channel.name}</div>
                                 <div class="connection-metrics">
-                                    @${channel.username} • 
-                                    ${channel.topic_messages} сообщений по теме • 
-                                    ${formatNumber(channel.total_views)} просмотров
+                                    @${channel.username || 'N/A'} • 
+                                    ${channel.event_messages || 0} сообщений • 
+                                    ${formatNumber(channel.total_views || 0)} просмотров
+                                </div>
+                            </div>
+                        `;
+                        list.appendChild(channelItem);
+                    });
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки каналов:', error);
+                list.innerHTML = '<div class="error">Ошибка загрузки каналов</div>';
+            }
+        }
+        
+        // Показать каналы темы (legacy для обратной совместимости)
+        async function showTopicChannels(topicId, topicName) {
+            currentTopicId = topicId;
+            const modal = document.getElementById('connections-modal');
+            const title = document.getElementById('connections-title');
+            const list = document.getElementById('connections-list');
+            
+            title.textContent = `Каналы темы "${topicName}"`;
+            modal.style.display = 'block';
+            list.innerHTML = '<div class="loading">Загрузка каналов...</div>';
+            
+            try {
+                const response = await fetch(`/pro/api/trends/channels/topic/${topicId}?period=${currentPeriod}&limit=20`);
+                const data = await response.json();
+                
+                if (data.channels) {
+                    list.innerHTML = '';
+                    
+                    if (data.channels.length === 0) {
+                        list.innerHTML = '<div class="error">Каналы не найдены</div>';
+                        return;
+                    }
+                    
+                    data.channels.forEach(channel => {
+                        const channelItem = document.createElement('div');
+                        channelItem.className = 'connection-item';
+                        channelItem.innerHTML = `
+                            <div class="connection-strength">${(channel.topic_activity_score || 0).toFixed(1)}</div>
+                            <div class="connection-name">
+                                <div style="font-weight: bold;">${channel.name}</div>
+                                <div class="connection-metrics">
+                                    @${channel.username || 'N/A'} • 
+                                    ${channel.topic_messages || 0} сообщений по теме • 
+                                    ${formatNumber(channel.total_views || 0)} просмотров
                                 </div>
                             </div>
                         `;
@@ -590,6 +644,18 @@
                 return (num / 1000).toFixed(1) + 'K';
             }
             return num.toString();
+        }
+        
+        function escapeHtml(text) {
+            if (!text) return '';
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
         }
     </script>
 </body>

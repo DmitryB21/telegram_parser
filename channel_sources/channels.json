@@ -139,6 +139,106 @@
             "name": "Новая Газета",
             "username": "novaya_gazeta",
             "category": "Новости, расследования"
+        },
+        {
+            "name": "Новости Эфир",
+            "username": "novosti_efir",
+            "category": "Новости"
+        },
+        {
+            "name": "Топор Live",
+            "username": "toporlive",
+            "category": "Новости"
+        },
+        {
+            "name": "Осторожно Новости",
+            "username": "ostorozhno_novosti",
+            "category": "Новости"
+        },
+        {
+            "name": "Rhymes",
+            "username": "rhymestg",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Война Белгород Новости",
+            "username": "voina_belgorod_novosti",
+            "category": "Новости, военные"
+        },
+        {
+            "name": "Правда Dirty",
+            "username": "pravdadirty",
+            "category": "Новости, расследования"
+        },
+        {
+            "name": "Screen Shot True",
+            "username": "ScreenShotTrue",
+            "category": "Новости"
+        },
+        {
+            "name": "Shot Shot",
+            "username": "shot_shot",
+            "category": "Новости"
+        },
+        {
+            "name": "РИА Новости Россия",
+            "username": "Ria_novosti_rossiya",
+            "category": "Новости, политика"
+        },
+        {
+            "name": "Два Майора",
+            "username": "dva_majors",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Варламов News",
+            "username": "varlamov_news",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Kontext",
+            "username": "kontext_channel",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Миль Инфо Live",
+            "username": "milinfolive",
+            "category": "Новости, военные"
+        },
+        {
+            "name": "Петров Tel",
+            "username": "petrovtel",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "Зарубин Reporter",
+            "username": "zarubinreporter",
+            "category": "Новости, репортажи"
+        },
+        {
+            "name": "Live Piter",
+            "username": "live_piter",
+            "category": "Новости, региональные"
+        },
+        {
+            "name": "Инфо Москва 24",
+            "username": "infomoscow24",
+            "category": "Новости, региональные"
+        },
+        {
+            "name": "BBC Russian",
+            "username": "bbcrussian",
+            "category": "Новости, аналитика"
+        },
+        {
+            "name": "ЧП Севастополь",
+            "username": "chp_sevastopol",
+            "category": "Новости, региональные"
+        },
+        {
+            "name": "Царьград",
+            "username": "tsargradtv",
+            "category": "Новости, политика"
         }
     ]
 }

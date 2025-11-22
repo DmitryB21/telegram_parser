@@ -153,6 +153,110 @@
             padding: 20px;
         }
         
+        /* Стили для статистики модели */
+        .model-info {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .model-stats h5 {
+            margin: 0 0 10px 0;
+            color: #495057;
+            font-size: 14px;
+        }
+        
+        .model-stats .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+        }
+        
+        .model-stats .stat-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        
+        .model-stats .stat-label {
+            font-size: 12px;
+            color: #6c757d;
+            font-weight: 500;
+        }
+        
+        .model-stats .stat-value {
+            font-size: 13px;
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .model-stats .stat-value.good {
+            color: #28a745;
+        }
+        
+        .model-stats .stat-value.ok {
+            color: #ffc107;
+        }
+        
+        .model-stats .stat-value.bad {
+            color: #dc3545;
+        }
+        
+        /* Стили для кнопки экспорта кластеризации */
+        #export-clusters-btn {
+            display: none; /* Скрыта по умолчанию */
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: background-color 0.2s;
+        }
+        
+        #export-clusters-btn:hover {
+            background: #218838;
+        }
+        
+        #export-clusters-btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        
+        /* Стили для распределения кластеров */
+        .cluster-distribution {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .cluster-distribution h5 {
+            margin: 0 0 10px 0;
+            color: #495057;
+            font-size: 14px;
+        }
+        
+        .size-badge {
+            display: inline-block;
+            background: #007bff;
+            color: white;
+            padding: 4px 8px;
+            margin: 2px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
         .error {
             text-align: center;
             color: #dc3545;
@@ -667,9 +771,9 @@
                         trendItem.innerHTML = `
                             <div class="trend-rank">${index + 1}</div>
                             <div class="trend-info">
-                                <div class="trend-name" style="color: ${trend.color}">${trend.name}</div>
+                                <div class="trend-name" style="color: ${trend.topic_color || '#3b82f6'}">${trend.title || 'Без названия'}</div>
                                 <div class="trend-metrics">
-                                    <span class="trend-metric">${trend.mention_count} упоминаний</span>
+                                    <span class="trend-metric">${trend.message_count} упоминаний</span>
                                     <span class="trend-metric">${trend.channel_count} каналов</span>
                                     <span class="trend-growth ${trend.trend_direction}">
                                         ${trend.trend_icon} ${trend.growth_percentage > 0 ? '+' : ''}${trend.growth_percentage}%
@@ -759,6 +863,78 @@
                 }
             } catch (e) {
                 alert('Ошибка запуска очистки');
+            }
+        }
+        
+
+        async function splitLargeClusters() {
+            try {
+                addClusteringLog('info', 'Запуск авто-сплита крупных кластеров...');
+                const payload = {
+                    max_size: 20,
+                    inner_threshold: 0.9,
+                    time_bucket_days: 1
+                };
+                const res = await fetch('/pro/api/dedup/split_large', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    addClusteringLog('success', `Автосплит завершен: обработано кластеров: ${data.processed_clusters}, создано новых: ${data.created_clusters}, перенесено сообщений: ${data.moved_messages}`);
+                    loadClusteringStats();
+                    loadClusteringAnalysis();
+                    alert('Автосплит завершен успешно');
+                } else {
+                    addClusteringLog('error', `Ошибка автосплита: ${data.message || 'Неизвестная ошибка'}`);
+                    alert(`Ошибка: ${data.message || 'Неизвестная ошибка'}`);
+                }
+            } catch (e) {
+                console.error('Ошибка автосплита:', e);
+                addClusteringLog('error', 'Ошибка автосплита крупных кластеров');
+                alert('Ошибка автосплита');
+            }
+        }
+        
+        async function runHdbscanClustering() {
+            try {
+                addClusteringLog('info', 'Запуск кластеризации с PCA...');
+                const payload = {
+                    limit: 1000,
+                    min_cluster_size: 3,
+                    pca_dimensions: 50,
+                    time_window_days: 7
+                };
+                const res = await fetch('/pro/api/clustering/hdbscan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    let logMsg = `Кластеризация завершена:\n`;
+                    logMsg += `  - Создано кластеров: ${data.clusters_created}\n`;
+                    logMsg += `  - Обработано сообщений: ${data.messages_processed}\n`;
+                    logMsg += `  - Шум (некластеризовано): ${data.noise_messages}`;
+                    if (data.metrics) {
+                        logMsg += `\n\n📊 Метрики:\n`;
+                        logMsg += `  - Silhouette Score: ${data.metrics.silhouette_score || 'N/A'}\n`;
+                        logMsg += `  - PCA variance explained: ${data.metrics.pca_variance_explained * 100}%\n`;
+                        logMsg += `  - Сжатие: ${data.metrics.original_dimensions} -> ${data.metrics.reduced_dimensions} измерений`;
+                    }
+                    addClusteringLog('success', logMsg);
+                    loadClusteringStats();
+                    loadClusteringAnalysis();
+                    alert('Кластеризация завершена успешно');
+                } else {
+                    addClusteringLog('error', `Ошибка кластеризации: ${data.message || 'Неизвестная ошибка'}`);
+                    alert(`Ошибка: ${data.message || 'Неизвестная ошибка'}`);
+                }
+            } catch (e) {
+                console.error('Ошибка кластеризации:', e);
+                addClusteringLog('error', 'Ошибка кластеризации');
+                alert('Ошибка кластеризации');
             }
         }
         
@@ -1311,30 +1487,170 @@
                 return;
             }
             modal.style.display = 'block';
-            // Загружаем статистику кластеризации
-            loadClusteringStats();
+            // Инициализируем состояние поля PCA размерность
+            updatePCADimsState();
+            // Загружаем анализ результата кластеризации
+            loadClusteringAnalysis();
+        }
+        
+        // Функция для управления состоянием поля PCA размерность
+        function updatePCADimsState() {
+            const disablePCACheckbox = document.getElementById('clustering-disable-pca');
+            const pcaDimsInput = document.getElementById('clustering-pca-dims');
+            
+            if (disablePCACheckbox && pcaDimsInput) {
+                // Если чекбокс не отмечен (PCA используется), поле активно
+                // Если чекбокс отмечен (PCA отключен), поле неактивно
+                pcaDimsInput.disabled = disablePCACheckbox.checked;
+            }
         }
         
         function closeClusteringModal() {
             document.getElementById('clustering-modal').style.display = 'none';
         }
         
-        async function loadClusteringStats() {
+        // Объединенная функция загрузки анализа кластеризации
+        async function loadClusteringAnalysis() {
             try {
-                const statsContent = document.getElementById('clustering-stats-content');
+                const analysisSection = document.getElementById('clustering-analysis-section');
+                const analysisContent = document.getElementById('clustering-analysis-content');
                 
-                // Если элемент не существует, просто игнорируем
-                if (!statsContent) {
+                if (!analysisSection || !analysisContent) {
                     return;
                 }
                 
-                const res = await fetch('/pro/api/dedup/stats');
-                const data = await res.json();
+                analysisContent.innerHTML = '<div class="loading">🔍 Загрузка анализа кластеризации...</div>';
                 
-                if (data.status === 'ok') {
-                    const stats = data.stats;
+                // Загружаем статистику и анализ качества параллельно
+                const [statsRes, qualityRes] = await Promise.all([
+                    fetch('/pro/api/dedup/stats').catch(() => ({ json: () => ({ status: 'error' }) })),
+                    fetch('/pro/api/clustering/analyze?limit=1000').catch(() => ({ json: () => ({ status: 'error' }) }))
+                ]);
+                
+                const statsData = await statsRes.json();
+                const qualityData = await qualityRes.json();
+                
+                let html = '';
+                
+                // Основные метрики (приоритет - из анализа качества, если есть, иначе из статистики)
+                if (qualityData.status === 'ok' && qualityData.metrics) {
+                    const metrics = qualityData.metrics;
+                    const dist = qualityData.distribution;
                     
-                    statsContent.innerHTML = `
+                    // Получаем данные о сообщениях
+                    // Обработано сообщений = все сообщения с эмбеддингами
+                    const messagesProcessed = statsData.status === 'ok' && statsData.stats ? 
+                        (statsData.stats.total_embeddings || 0) : 0;
+                    // Шум = всего сообщений - сообщения в кластерах
+                    const noiseMessages = statsData.status === 'ok' && statsData.stats ? 
+                        (statsData.stats.total_embeddings - statsData.stats.total_links || 0) : 0;
+                    
+                    html += `
+                        <div class="quality-metrics">
+                            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 20px;">
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Обработано сообщений:</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #2563eb;">${messagesProcessed}</div>
+                                </div>
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Шум (некластеризовано):</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #dc2626;">${noiseMessages}</div>
+                                </div>
+                            </div>
+                            
+                            <div class="metrics-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px;">
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Всего кластеров</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #2563eb;">${metrics.total_clusters}</div>
+                                </div>
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Средний размер</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #059669;">${metrics.avg_cluster_size}</div>
+                                </div>
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Медианный размер</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #059669;">${metrics.median_cluster_size}</div>
+                                </div>
+                            </div>
+                            
+                            <div class="metrics-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px;">
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Среднее сходство</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: ${metrics.avg_similarity_score >= 0.75 ? '#059669' : '#dc2626'};">${metrics.avg_similarity_score.toFixed(3)}</div>
+                                </div>
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Мин. сходство</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #dc2626;">${metrics.min_similarity_score.toFixed(3)}</div>
+                                </div>
+                                <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                    <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Макс. сходство</div>
+                                    <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #059669;">${metrics.max_similarity_score.toFixed(3)}</div>
+                                </div>
+                            </div>
+                            
+                            <div class="distribution" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0; margin-bottom: 20px;">
+                                <h5 style="margin-bottom: 15px;">📊 Распределение кластеров по размерам:</h5>
+                                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 15px;">
+                                    <div style="text-align: center; padding: 10px; background: #fef2f2; border-radius: 6px;">
+                                        <div style="font-size: 18px; font-weight: bold; color: #dc2626;">${dist.single_clusters}</div>
+                                        <div style="font-size: 12px; color: #666;">Одиночные (1)</div>
+                                    </div>
+                                    <div style="text-align: center; padding: 10px; background: #fef3c7; border-radius: 6px;">
+                                        <div style="font-size: 18px; font-weight: bold; color: #d97706;">${dist.small_clusters}</div>
+                                        <div style="font-size: 12px; color: #666;">Малые (2-5)</div>
+                                    </div>
+                                    <div style="text-align: center; padding: 10px; background: #dbeafe; border-radius: 6px;">
+                                        <div style="font-size: 18px; font-weight: bold; color: #2563eb;">${dist.medium_clusters}</div>
+                                        <div style="font-size: 12px; color: #666;">Средние (6-20)</div>
+                                    </div>
+                                    <div style="text-align: center; padding: 10px; background: #d1fae5; border-radius: 6px;">
+                                        <div style="font-size: 18px; font-weight: bold; color: #059669;">${dist.large_clusters}</div>
+                                        <div style="font-size: 12px; color: #666;">Крупные (>20)</div>
+                                    </div>
+                                </div>
+                                ${statsData.status === 'ok' && statsData.stats && statsData.stats.cluster_size_distribution ? `
+                                <h5 style="margin-bottom: 10px; margin-top: 20px;">📋 Полное распределение по размерам (размер → количество):</h5>
+                                <div style="max-height: 200px; overflow-y: auto; background: #f8f9fa; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                                    ${Object.entries(statsData.stats.cluster_size_distribution)
+                                        .sort(([a], [b]) => parseInt(a) - parseInt(b))
+                                        .map(([size, count]) => `<span class="size-badge" style="display: inline-block; margin: 5px; padding: 5px 10px; background: #007bff; color: white; border-radius: 4px; font-size: 12px;">${size}: ${count}</span>`)
+                                        .join('')}
+                                </div>` : ''}
+                            </div>`;
+                    
+                    // Рекомендации
+                    if (qualityData.recommendations && qualityData.recommendations.length > 0) {
+                        html += '<div class="recommendations" style="margin-top: 20px;">';
+                        html += '<h5 style="margin-bottom: 10px;">💡 Рекомендации по улучшению:</h5>';
+                        qualityData.recommendations.forEach(r => {
+                            const icon = r.type === 'warning' ? '⚠️' : 'ℹ️';
+                            const color = r.type === 'warning' ? '#dc2626' : '#2563eb';
+                            html += `
+                                <div style="padding: 12px; background: ${r.type === 'warning' ? '#fef2f2' : '#eff6ff'}; border-left: 3px solid ${color}; border-radius: 6px; margin-bottom: 10px;">
+                                    <div style="font-weight: bold; color: ${color}; margin-bottom: 5px;">${icon} ${r.message}</div>
+                                    <div style="font-size: 12px; color: #666;">→ ${r.action}</div>
+                                </div>
+                            `;
+                        });
+                        html += '</div>';
+                    }
+                } else if (statsData.status === 'ok' && statsData.stats) {
+                    // Fallback на статистику, если анализ качества недоступен
+                    const stats = statsData.stats;
+                    const messagesProcessed = stats.total_embeddings || 0;
+                    const noiseMessages = (stats.total_embeddings - stats.total_links) || 0;
+                    
+                    html = `
+                        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 20px;">
+                            <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Обработано сообщений:</div>
+                                <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #2563eb;">${messagesProcessed}</div>
+                            </div>
+                            <div class="metric-card" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #e0e0e0;">
+                                <div class="metric-label" style="font-size: 12px; color: #666; margin-bottom: 5px;">Шум (некластеризовано):</div>
+                                <div class="metric-value" style="font-weight: bold; font-size: 24px; color: #dc2626;">${noiseMessages}</div>
+                            </div>
+                        </div>
                         <div class="stats-grid">
                             <div class="stat-item">
                                 <span class="stat-label">Всего эмбеддингов:</span>
@@ -1357,26 +1673,50 @@
                                 <span class="stat-value">${stats.dedup_ratio.toFixed(2)}</span>
                             </div>
                         </div>
-                        <div class="cluster-distribution">
-                            <h5>Распределение по размерам кластеров (размер → количество):</h5>
-                            ${Object.entries(stats.cluster_size_distribution)
-                                .sort(([a], [b]) => parseInt(a) - parseInt(b))
-                                .map(([size, count]) => `<span class="size-badge">${size}: ${count}</span>`)
-                                .join(' ')}
+                        <div class="cluster-distribution" style="margin-top: 15px;">
+                            <h5 style="margin-bottom: 10px;">📋 Распределение по размерам кластеров (размер → количество):</h5>
+                            <div style="max-height: 200px; overflow-y: auto; background: #f8f9fa; padding: 10px; border-radius: 6px; border: 1px solid #e0e0e0;">
+                                ${Object.entries(stats.cluster_size_distribution)
+                                    .sort(([a], [b]) => parseInt(a) - parseInt(b))
+                                    .map(([size, count]) => `<span class="size-badge" style="display: inline-block; margin: 5px; padding: 5px 10px; background: #007bff; color: white; border-radius: 4px; font-size: 12px;">${size}: ${count}</span>`)
+                                    .join('')}
+                            </div>
                         </div>
                     `;
+                } else {
+                    html = '<div class="error">⚠️ Кластеры не найдены. Запустите кластеризацию для анализа.</div>';
                 }
+                
+                analysisContent.innerHTML = html;
+                
+                // Показываем кнопку экспорта, если есть кластеры
+                const totalClusters = (qualityData.status === 'ok' && qualityData.metrics) ? qualityData.metrics.total_clusters : 
+                                      (statsData.status === 'ok' && statsData.stats) ? statsData.stats.total_clusters : 0;
+                if (totalClusters > 0) {
+                    const exportBtn = document.getElementById('export-clusters-btn');
+                    if (exportBtn) {
+                        exportBtn.style.display = 'inline-block';
+                    }
+                }
+                
             } catch (e) {
-                console.error('Ошибка загрузки статистики кластеризации:', e);
-                document.getElementById('clustering-stats-content').innerHTML = 
-                    '<div class="error">Ошибка загрузки статистики</div>';
+                console.error('Ошибка загрузки анализа кластеризации:', e);
+                const analysisContent = document.getElementById('clustering-analysis-content');
+                if (analysisContent) {
+                    analysisContent.innerHTML = '<div class="error">Ошибка загрузки анализа кластеризации</div>';
+                }
             }
+        }
+        
+        // Сохраняем старую функцию для обратной совместимости
+        async function loadClusteringStats() {
+            await loadClusteringAnalysis();
         }
         
         let clusteringInProgress = false;
         let clusteringCheckInterval = null;
         
-        async function reprocessClustering() {
+        async function runClustering() {
             if (clusteringInProgress) {
                 addClusteringLog('warning', 'Кластеризация уже выполняется');
                 return;
@@ -1387,14 +1727,17 @@
                 document.getElementById('clustering-logs').style.display = 'block';
                 clearClusteringLogs();
                 
-                const threshold = parseFloat(document.getElementById('clustering-threshold').value);
+                // Получаем параметры кластеризации
                 const limit = parseInt(document.getElementById('clustering-limit').value);
+                const min_cluster_size = parseInt(document.getElementById('clustering-min-cluster').value);
+                const pca_dimensions = parseInt(document.getElementById('clustering-pca-dims').value);
+                const time_window_days = parseInt(document.getElementById('clustering-window').value);
+                const epsilon = parseFloat(document.getElementById('clustering-epsilon').value);
+                const disablePCA = document.getElementById('clustering-disable-pca').checked;
                 
-                if (threshold < 0.5 || threshold > 0.95) {
-                    addClusteringLog('error', 'Порог схожести должен быть между 0.5 и 0.95');
-                    alert('Порог схожести должен быть между 0.5 и 0.95');
-                    return;
-                }
+                // Параметры генерации заголовков
+                const max_title_texts = parseInt(document.getElementById('max-title-texts').value);
+                const max_title_chars = parseInt(document.getElementById('max-title-chars').value);
                 
                 if (limit < 100 || limit > 5000) {
                     addClusteringLog('error', 'Лимит сообщений должен быть между 100 и 5000');
@@ -1402,32 +1745,74 @@
                     return;
                 }
                 
-                addClusteringLog('info', `Запуск кластеризации с порогом ${threshold} и лимитом ${limit} сообщений...`);
+                if (epsilon < 0.01 || epsilon > 1) {
+                    addClusteringLog('error', 'Epsilon должен быть между 0.01 и 1');
+                    alert('Epsilon должен быть между 0.01 и 1');
+                    return;
+                }
                 
-                const res = await fetch('/pro/api/dedup/reprocess', {
+                addClusteringLog('info', `🔬 Запуск кластеризации...`);
+                addClusteringLog('info', `📊 Параметры: limit=${limit}, min_cluster=${min_cluster_size}, pca=${pca_dimensions}, epsilon=${epsilon}, disable_pca=${disablePCA}, window=${time_window_days} дней`);
+                addClusteringLog('info', `📝 Генерация заголовков: max_texts=${max_title_texts}, max_chars=${max_title_chars}`);
+                
+                const res = await fetch('/pro/api/clustering/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ threshold, limit })
+                    body: JSON.stringify({ 
+                        limit, 
+                        min_cluster_size, 
+                        pca_dimensions, 
+                        time_window_days,
+                        cluster_selection_epsilon: epsilon,
+                        disable_pca: disablePCA,
+                        max_title_texts: max_title_texts,
+                        max_title_chars_per_text: max_title_chars
+                    })
                 });
                 
                 const data = await res.json();
                 if (data.status === 'ok') {
-                    clusteringInProgress = true;
-                    addClusteringLog('success', `Кластеризация запущена. Task ID: ${data.result.task_id}`);
-                    addClusteringLog('info', 'Ожидание завершения...');
+                    clusteringInProgress = false;
+                    addClusteringLog('success', '✅ Кластеризация завершена');
+                    addClusteringLog('info', `📊 Создано кластеров: ${data.clusters_created}`);
+                    addClusteringLog('info', `📝 Обработано сообщений: ${data.messages_processed}`);
+                    addClusteringLog('info', `🎲 Шум (некластеризовано): ${data.noise_messages}`);
                     
-                    // Начинаем отслеживание статуса
-                    startClusteringStatusCheck(data.result.task_id);
+                    if (data.metrics) {
+                        addClusteringLog('info', `📈 Silhouette Score: ${data.metrics.silhouette_score || 'N/A'}`);
+                        addClusteringLog('info', `📉 PCA variance: ${(data.metrics.pca_variance_explained * 100).toFixed(1)}%`);
+                        addClusteringLog('info', `🔧 Сжатие: ${data.metrics.original_dimensions} -> ${data.metrics.reduced_dimensions} измерений`);
+                        
+                        // Выводим статистику по similarity
+                        if (data.metrics.similarity_distribution) {
+                            const sim = data.metrics.similarity_distribution;
+                            addClusteringLog('info', `📊 Similarity: min=${sim.min?.toFixed(3) || 'N/A'}, max=${sim.max?.toFixed(3) || 'N/A'}, avg=${sim.avg?.toFixed(3) || 'N/A'}, median=${sim.median?.toFixed(3) || 'N/A'}`);
+                        }
+                    }
                     
-                    // Обновляем статистику через 5 секунд
-                    setTimeout(loadClusteringStats, 5000);
+                    // Информация о перекластеризации больших кластеров
+                    if (data.large_clusters_split && data.large_clusters_split.split_clusters > 0) {
+                        addClusteringLog('info', `🔄 Перекластеризация: разбито ${data.large_clusters_split.split_clusters} больших кластеров на ${data.large_clusters_split.new_clusters_created} новых`);
+                    }
+                    
+                    // Загружаем объединенный анализ результата кластеризации
+                    loadClusteringAnalysis();
+                    
+                    // Показываем кнопку экспорта после успешной кластеризации
+                    const exportBtn = document.getElementById('export-clusters-btn');
+                    if (exportBtn) {
+                        exportBtn.style.display = 'inline-block';
+                    }
+                    
+                    alert('Кластеризация завершена успешно');
                 } else {
-                    addClusteringLog('error', data.error || 'Ошибка запуска кластеризации');
-                    alert(data.error || 'Ошибка запуска кластеризации');
+                    addClusteringLog('error', data.message || 'Ошибка кластеризации');
+                    alert(data.message || 'Ошибка кластеризации');
                 }
             } catch (e) {
                 addClusteringLog('error', `Ошибка: ${e.message}`);
-                alert('Ошибка запуска кластеризации');
+                console.error('Ошибка:', e);
+                alert('Ошибка: ' + e.message);
             }
         }
         
@@ -1474,7 +1859,7 @@
             const dimensionInput = document.getElementById('vector-dimension');
             const dimensionDisplay = document.getElementById('vector-dimension-display');
             
-            if (!modelSelect || !dimensionInput || !dimensionDisplay) {
+            if (!modelSelect || !dimensionInput) {
                 console.warn('Элементы модального окна индексации не найдены');
                 return;
             }
@@ -1485,11 +1870,57 @@
                 'sentence-transformers/all-MiniLM-L6-v2': 384
             };
             
+            const modelStats = {
+                'sberbank-ai/sbert_large_nlu_ru': {
+                    avgSimilarity: '0.77',
+                    clusteringQuality: 'Плохое',
+                    singleClusters: '30%',
+                    performance: 'Медленная'
+                },
+                'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': {
+                    avgSimilarity: '0.219',
+                    clusteringQuality: 'Отличное',
+                    singleClusters: '0%',
+                    performance: 'Быстрая'
+                },
+                'sentence-transformers/all-MiniLM-L6-v2': {
+                    avgSimilarity: '0.25',
+                    clusteringQuality: 'Хорошее',
+                    singleClusters: '5%',
+                    performance: 'Быстрая'
+                }
+            };
+            
             const selectedModel = modelSelect.value;
-            const dimension = modelDimensions[selectedModel] || 1024;
+            const dimension = modelDimensions[selectedModel] || 384;
+            const stats = modelStats[selectedModel] || modelStats['sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'];
             
             dimensionInput.value = dimension;
-            dimensionDisplay.textContent = dimension;
+            if (dimensionDisplay) {
+                dimensionDisplay.textContent = dimension;
+            }
+            
+            // Обновляем статистику модели
+            updateModelStats(stats);
+        }
+        
+        function updateModelStats(stats) {
+            const avgSimilarity = document.getElementById('avg-similarity');
+            const clusteringQuality = document.getElementById('clustering-quality');
+            const singleClusters = document.getElementById('single-clusters');
+            const performance = document.getElementById('performance');
+            
+            if (avgSimilarity) avgSimilarity.textContent = stats.avgSimilarity;
+            if (clusteringQuality) {
+                clusteringQuality.textContent = stats.clusteringQuality;
+                clusteringQuality.className = 'stat-value ' + (stats.clusteringQuality === 'Отличное' ? 'good' : 
+                    stats.clusteringQuality === 'Хорошее' ? 'ok' : 'bad');
+            }
+            if (singleClusters) singleClusters.textContent = stats.singleClusters;
+            if (performance) {
+                performance.textContent = stats.performance;
+                performance.className = 'stat-value ' + (stats.performance === 'Быстрая' ? 'good' : 'bad');
+            }
         }
         
         async function startIndexing() {
@@ -1753,7 +2184,52 @@
             if (modelSelect) {
                 modelSelect.addEventListener('change', updateModelDimensions);
             }
+            
+            // Загружаем информацию о модели
+            loadModelInfo();
+            
+            // Добавляем обработчик для чекбокса "Не использовать PCA"
+            const disablePCACheckbox = document.getElementById('clustering-disable-pca');
+            if (disablePCACheckbox) {
+                disablePCACheckbox.addEventListener('change', updatePCADimsState);
+                // Инициализируем состояние при загрузке страницы
+                updatePCADimsState();
+            }
         });
+        
+        // Загрузка информации о модели
+        async function loadModelInfo() {
+            try {
+                const response = await fetch('/pro/api/model/info');
+                const data = await response.json();
+                
+                if (data.status === 'ok') {
+                    const currentModel = data.current_model;
+                    
+                    // Обновляем выбранную модель
+                    const modelSelect = document.getElementById('embedding-model');
+                    if (modelSelect) {
+                        modelSelect.value = currentModel.name;
+                    }
+                    
+                    // Обновляем статистику
+                    updateModelStats({
+                        avgSimilarity: currentModel.avg_similarity.toString(),
+                        clusteringQuality: currentModel.clustering_quality,
+                        singleClusters: currentModel.single_clusters,
+                        performance: currentModel.performance
+                    });
+                    
+                    // Обновляем размерность
+                    const dimensionInput = document.getElementById('vector-dimension');
+                    if (dimensionInput) {
+                        dimensionInput.value = currentModel.dimension;
+                    }
+                }
+            } catch (e) {
+                console.warn('Ошибка загрузки информации о модели:', e);
+            }
+        }
 
         // Функции для управления темами
         async function loadTopics() {
@@ -1847,7 +2323,7 @@
         async function addDefaultTopics() {
             const confirmed = confirm(
                 'Добавить предустановленные темы?\n\n' +
-                'Будут добавлены 20 популярных тем с эмодзи и описаниями.\n' +
+                'Будут добавлены 25 популярных тем с эмодзи, описаниями и синонимами.\n' +
                 'Существующие темы останутся без изменений.'
             );
 
@@ -1970,16 +2446,39 @@
                         <div class="form-group">
                             <label for="embedding-model">Модель:</label>
                             <select id="embedding-model">
-                                <option value="sberbank-ai/sbert_large_nlu_ru" selected>sberbank-ai/sbert_large_nlu_ru (1024 dim)</option>
-                                <option value="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2">paraphrase-multilingual-MiniLM-L12-v2 (384 dim)</option>
+                                <option value="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" selected>paraphrase-multilingual-MiniLM-L12-v2 (384 dim) ⭐ Рекомендуется</option>
+                                <option value="sberbank-ai/sbert_large_nlu_ru">sberbank-ai/sbert_large_nlu_ru (1024 dim)</option>
                                 <option value="sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2 (384 dim)</option>
                             </select>
-                            <small class="form-help">Модель для генерации векторных представлений</small>
+                            <small class="form-help">Модель для генерации векторных представлений. Новая модель показывает лучшие результаты кластеризации.</small>
                         </div>
                         <div class="form-group">
                             <label for="vector-dimension">Размерность векторов:</label>
-                            <input type="number" id="vector-dimension" value="1024" readonly>
+                            <input type="number" id="vector-dimension" value="384" readonly>
                             <small class="form-help">Автоматически определяется по модели</small>
+                        </div>
+                        <div class="model-info">
+                            <div class="model-stats">
+                                <h5>📊 Статистика модели</h5>
+                                <div class="stats-grid" id="model-stats">
+                                    <div class="stat-item">
+                                        <span class="stat-label">Среднее сходство:</span>
+                                        <span class="stat-value" id="avg-similarity">0.219</span>
+                                    </div>
+                                    <div class="stat-item">
+                                        <span class="stat-label">Качество кластеризации:</span>
+                                        <span class="stat-value" id="clustering-quality">Отличное</span>
+                                    </div>
+                                    <div class="stat-item">
+                                        <span class="stat-label">Одиночные кластеры:</span>
+                                        <span class="stat-value" id="single-clusters">0%</span>
+                                    </div>
+                                    <div class="stat-item">
+                                        <span class="stat-label">Производительность:</span>
+                                        <span class="stat-value" id="performance">Быстрая</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     
@@ -2114,23 +2613,52 @@
                 <!-- Настройки кластеризации -->
                 <div class="indexing-settings">
                     <div class="settings-section">
-                        <h4>📊 Параметры кластеризации</h4>
-                        <div class="form-group">
-                            <label for="clustering-threshold">Порог схожести:</label>
-                            <input type="number" id="clustering-threshold" value="0.65" min="0.5" max="0.95" step="0.05">
-                            <small class="form-help">Минимальная схожесть для объединения сообщений в кластер (чем ниже, тем больше кластеров)</small>
-                        </div>
+                        <h4>🔬 Параметры кластеризации</h4>
                         <div class="form-group">
                             <label for="clustering-limit">Лимит сообщений:</label>
                             <input type="number" id="clustering-limit" value="1000" min="100" max="5000" step="100">
-                            <small class="form-help">Максимальное количество сообщений для кластеризации</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="clustering-min-cluster">Мин. размер кластера:</label>
+                            <input type="number" id="clustering-min-cluster" value="3" min="2" max="20" step="1">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: flex; align-items: center; cursor: pointer;">
+                                <input type="checkbox" id="clustering-disable-pca" checked style="width: auto; margin-right: 8px;"> Не использовать PCA (кластеризация по исходным векторам)
+                            </label>
+                        </div>
+                        <div class="form-group">
+                            <label for="clustering-pca-dims">PCA размерность:</label>
+                            <input type="number" id="clustering-pca-dims" value="50" min="10" max="200" step="10" disabled>
+                        </div>
+                        <div class="form-group">
+                            <label for="clustering-epsilon">Параметр epsilon (жёсткость выделения кластеров):</label>
+                            <input type="number" id="clustering-epsilon" value="0.05" min="0.01" max="1" step="0.01">
+                        </div>
+                        <div class="form-group">
+                            <label for="clustering-window">Временное окно (дней):</label>
+                            <input type="number" id="clustering-window" value="7" min="1" max="30" step="1">
                         </div>
                     </div>
                     
                     <div class="settings-section">
-                        <h4>📈 Статистика кластеризации</h4>
-                        <div id="clustering-stats-content" class="stats-display" style="margin-top: 15px;">
-                            <div class="loading">Загрузка статистики...</div>
+                        <h4>📝 Параметры генерации заголовков</h4>
+                        <div class="form-group">
+                            <label for="max-title-texts">Максимум сообщений для заголовка:</label>
+                            <input type="number" id="max-title-texts" value="10" min="1" max="50" step="1">
+                            <small class="form-help">Количество сообщений из кластера, которые будут использоваться для генерации заголовка через LLM</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="max-title-chars">Максимум символов на сообщение:</label>
+                            <input type="number" id="max-title-chars" value="500" min="100" max="2000" step="50">
+                            <small class="form-help">Максимальная длина каждого сообщения, используемого для генерации заголовка</small>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-section" id="clustering-analysis-section">
+                        <h4>📊 Анализ результата кластеризации</h4>
+                        <div id="clustering-analysis-content" class="stats-display" style="margin-top: 15px;">
+                            <div class="loading">Загрузка анализа...</div>
                         </div>
                     </div>
                 </div>
@@ -2149,11 +2677,8 @@
                 
                 <!-- Кнопки управления -->
                 <div class="indexing-controls">
-                    <button id="start-clustering-btn" class="btn-primary" onclick="reprocessClustering()">
-                        🔄 Запустить кластеризацию
-                    </button>
-                    <button id="cleanup-clusters-btn" class="btn-secondary" onclick="cleanupSingleClusters()">
-                        🧹 Очистить одиночные кластеры
+                    <button id="start-clustering-btn" class="btn-primary" onclick="runClustering()">
+                        🔬 Запустить кластеризацию
                     </button>
                     <button id="export-clusters-btn" class="btn-secondary" onclick="exportClusteringResults()">
                         💾 Экспорт результатов
@@ -2181,7 +2706,14 @@
                         <div class="form-group">
                             <label for="classification-threshold">Порог уверенности:</label>
                             <input type="number" id="classification-threshold" value="0.5" min="0.3" max="0.9" step="0.05">
-                            <small class="form-help">Минимальная уверенность модели для привязки темы к сообщению</small>
+                            <small class="form-help">
+                                Минимальная уверенность модели для привязки темы к сообщению.
+                                <br>
+                                <strong>Рекомендации:</strong>
+                                <br>• <strong>0.5</strong> - максимальное покрытие (рекомендуется)
+                                <br>• <strong>0.55</strong> - баланс качества и покрытия
+                                <br>• <strong>0.6</strong> - более строгая классификация (выше качество, меньше покрытие)
+                            </small>
                         </div>
                         <div class="form-group">
                             <label for="classification-limit">Лимит сообщений:</label>

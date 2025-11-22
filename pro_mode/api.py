@@ -204,9 +204,15 @@ def run_batch_classification():
     try:
         data = request.get_json(silent=True) or {}
         limit = int(data.get('limit', 1000))
-        threshold = float(data.get('threshold', 0.8))
+        threshold = float(data.get('threshold', 0.5))  # Используем 0.5 как дефолт для лучшего покрытия
         topic_ids = data.get('topic_ids', [])
         channel_ids = data.get('channel_ids', [])
+        
+        logger.info(f"📥 Запрос на классификацию: limit={limit}, threshold={threshold}, topics={len(topic_ids) if topic_ids else 'all'}, channels={len(channel_ids) if channel_ids else 'all'}")
+        
+        # Логируем используемый провайдер
+        provider_type = type(classification_service.classification_provider).__name__
+        logger.info(f"🔧 Используемый провайдер эмбеддингов: {provider_type}")
         
         # Для простоты возвращаем синхронный вызов
         # В будущем можно добавить Huey task
@@ -216,10 +222,14 @@ def run_batch_classification():
             topic_ids=topic_ids if topic_ids else None,
             channel_ids=channel_ids if channel_ids else None
         ))
+        
+        logger.info(f"✅ Классификация завершена успешно: {result}")
         return jsonify({'status': 'ok', 'task_id': 'sync', 'result': result})
     except Exception as e:
-        logger.error(f"Ошибка запуска классификации: {e}")
-        return jsonify({'error': 'Ошибка запуска классификации'}), 500
+        logger.error(f"❌ Ошибка запуска классификации: {e}")
+        import traceback
+        logger.error(f"Трассировка: {traceback.format_exc()}")
+        return jsonify({'error': f'Ошибка запуска классификации: {str(e)}'}), 500
 
 @pro_bp.route('/api/classify/status/<task_id>', methods=['GET'])
 def get_classification_status(task_id):
@@ -243,7 +253,7 @@ def export_classification():
     """Экспортировать результаты классификации"""
     try:
         topic_ids = request.args.getlist('topic_ids', type=int)
-        threshold = float(request.args.get('threshold', 0.8))
+        threshold = float(request.args.get('threshold', 0.5))  # Используем 0.5 как дефолт (было 0.8)
         
         result = asyncio.run(export_service.export_classification_results(
             topic_ids=topic_ids if topic_ids else None,
@@ -496,12 +506,12 @@ def trends_page():
 
 @pro_bp.route('/api/trends', methods=['GET'])
 def get_trends():
-    """Получить трендовые темы"""
+    """Получить трендовые события"""
     try:
         period = request.args.get('period', 'daily')
         limit = int(request.args.get('limit', 10))
         
-        trends = asyncio.run(pro_mode_service.get_trending_topics(period, limit))
+        trends = asyncio.run(pro_mode_service.get_trending_events(period, limit))
         
         return jsonify({'trends': trends})
         
@@ -523,9 +533,24 @@ def get_topic_connections(topic_id):
         logger.error(f"Ошибка получения связей тем: {e}")
         return jsonify({'error': 'Ошибка получения связей тем'}), 500
 
-@pro_bp.route('/api/trends/channels/<int:topic_id>', methods=['GET'])
+@pro_bp.route('/api/trends/channels/<cluster_id>', methods=['GET'])
+def get_trending_channels_by_event(cluster_id):
+    """Получить трендовые каналы по событию"""
+    try:
+        period = request.args.get('period', 'daily')
+        limit = int(request.args.get('limit', 10))
+        
+        channels = asyncio.run(pro_mode_service.get_trending_channels_by_event(cluster_id, period, limit))
+        
+        return jsonify({'channels': channels})
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения трендовых каналов: {e}")
+        return jsonify({'error': 'Ошибка получения трендовых каналов'}), 500
+
+@pro_bp.route('/api/trends/channels/topic/<int:topic_id>', methods=['GET'])
 def get_trending_channels_by_topic(topic_id):
-    """Получить трендовые каналы по теме"""
+    """Получить трендовые каналы по теме (legacy endpoint)"""
     try:
         period = request.args.get('period', 'daily')
         limit = int(request.args.get('limit', 10))
@@ -719,6 +744,104 @@ def get_event_details(cluster_id):
     except Exception as e:
         logger.error(f"Ошибка получения деталей события: {e}")
         return jsonify({'error': 'Ошибка получения деталей события'}), 500
+
+@pro_bp.route('/api/clustering/analyze', methods=['GET'])
+def analyze_clustering_quality():
+    """Анализ качества кластеризации с метриками и рекомендациями"""
+    try:
+        limit = int(request.args.get('limit', 1000))
+        analysis = asyncio.run(deduplication_service.analyze_clustering_quality(limit))
+        return jsonify(analysis)
+    except Exception as e:
+        logger.error(f"Ошибка анализа кластеризации: {e}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@pro_bp.route('/api/dedup/split_large', methods=['POST'])
+def split_large_clusters():
+    """Автосплит крупных кластеров"""
+    try:
+        from pro_mode.deduplication_service import deduplication_service
+
+        payload = request.get_json(silent=True) or {}
+        max_size = int(payload.get('max_size', 20))
+        inner_threshold = float(payload.get('inner_threshold', 0.9))
+        time_bucket_days = int(payload.get('time_bucket_days', 1))
+
+        result = asyncio.run(deduplication_service.split_large_clusters(
+            max_size=max_size,
+            inner_threshold=inner_threshold,
+            time_bucket_days=time_bucket_days
+        ))
+
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Ошибка автосплита крупных кластеров: {e}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@pro_bp.route('/api/clustering/run', methods=['POST'])
+def run_clustering():
+    """Запустить основную кластеризацию (HDBSCAN с PCA)"""
+    try:
+        from pro_mode.deduplication_service import deduplication_service
+
+        payload = request.get_json(silent=True) or {}
+        limit = int(payload.get('limit', 1000))
+        min_cluster_size = int(payload.get('min_cluster_size', 3))
+        pca_dimensions = int(payload.get('pca_dimensions', 50))
+        time_window_days = int(payload.get('time_window_days', 7))
+        
+        # Новые параметры
+        cluster_selection_epsilon = payload.get('cluster_selection_epsilon')
+        if cluster_selection_epsilon is not None:
+            cluster_selection_epsilon = float(cluster_selection_epsilon)
+        
+        disable_pca = payload.get('disable_pca', False)
+        if isinstance(disable_pca, str):
+            disable_pca = disable_pca.lower() == 'true'
+        
+        # Параметры для генерации заголовков
+        max_title_texts = int(payload.get('max_title_texts', 10))
+        max_title_chars_per_text = int(payload.get('max_title_chars_per_text', 500))
+
+        result = asyncio.run(deduplication_service.run_clustering(
+            limit=limit,
+            min_cluster_size=min_cluster_size,
+            pca_dimensions=pca_dimensions,
+            time_window_days=time_window_days,
+            cluster_selection_epsilon=cluster_selection_epsilon,
+            disable_pca=disable_pca,
+            max_title_texts=max_title_texts,
+            max_title_chars_per_text=max_title_chars_per_text
+        ))
+
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Ошибка кластеризации: {e}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@pro_bp.route('/api/clustering/hdbscan', methods=['POST'])
+def run_hdbscan_clustering():
+    """Запустить HDBSCAN кластеризацию с PCA (legacy endpoint)"""
+    try:
+        from pro_mode.deduplication_service import deduplication_service
+
+        payload = request.get_json(silent=True) or {}
+        limit = int(payload.get('limit', 1000))
+        min_cluster_size = int(payload.get('min_cluster_size', 3))
+        pca_dimensions = int(payload.get('pca_dimensions', 50))
+        time_window_days = int(payload.get('time_window_days', 7))
+
+        result = asyncio.run(deduplication_service.run_clustering(
+            limit=limit,
+            min_cluster_size=min_cluster_size,
+            pca_dimensions=pca_dimensions,
+            time_window_days=time_window_days
+        ))
+
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Ошибка HDBSCAN кластеризации: {e}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 @pro_bp.route('/api/index', methods=['POST'])
 def trigger_indexing():
@@ -1345,26 +1468,131 @@ def add_default_topics():
 async def _add_default_topics_async():
     """Асинхронная функция добавления предустановленных тем"""
     default_topics = [
-        ("📰 Новости и политика", "Актуальные новости, политические события, общественные вопросы"),
-        ("📈 Экономика и бизнес", "Экономические новости, бизнес-аналитика, финансы"),
-        ("💰 Криптовалюты и блокчейн", "Криптовалюты, блокчейн технологии, DeFi"),
-        ("👨‍💻 IT и технологии", "IT новости, разработка, программное обеспечение"),
-        ("🤖 Искусственный интеллект и наука", "AI, машинное обучение, научные открытия"),
-        ("📊 Маркетинг и digital", "Маркетинг, реклама, digital-стратегии"),
-        ("📚 Образование и карьера", "Образование, обучение, карьерный рост"),
-        ("🎨 Культура и искусство", "Культура, искусство, творчество"),
-        ("⚽ Спорт", "Спортивные новости, соревнования, достижения"),
-        ("🕹️ Игры и киберспорт", "Видеоигры, киберспорт, игровая индустрия"),
-        ("🧘 Психология и саморазвитие", "Психология, личностный рост, мотивация"),
-        ("🩺 Здоровье и медицина", "Здоровье, медицина, медицинские новости"),
-        ("🍳 Кулинария и еда", "Кулинария, рецепты, гастрономия"),
-        ("✈️ Путешествия и туризм", "Путешествия, туризм, достопримечательности"),
-        ("🛒 Шопинг и лайфхаки", "Покупки, скидки, полезные советы"),
-        ("👗 Мода и стиль", "Мода, стиль, тренды в одежде"),
-        ("🏠 Недвижимость", "Недвижимость, строительство, аренда"),
-        ("🚗 Авто и транспорт", "Автомобили, транспорт, дорожные новости"),
-        ("🌍 Экология и устойчивое развитие", "Экология, охрана природы, устойчивое развитие"),
-        ("🎭 Мемы и развлекательный контент", "Мемы, юмор, развлекательный контент")
+        {
+            "name": "📝 Блоги",
+            "description": "Персональные и авторские каналы, где публикуются мысли, наблюдения, обзоры, личный опыт и комментарии по различным темам. Контент часто субъективен, ориентирован на личный бренд или аудиторию автора.",
+            "synonyms": ["Личные блоги", "Авторские каналы", "Мнения", "Опыт и размышления", "Дневники"]
+        },
+        {
+            "name": "📰 Новости и СМИ",
+            "description": "Информационные ресурсы, публикующие новости, репортажи и аналитику по актуальным событиям. Тематика — политика, экономика, общество, происшествия, международные события.",
+            "synonyms": ["Новости", "СМИ", "Актуальные события", "Информационные каналы", "Политические новости"]
+        },
+        {
+            "name": "🎭 Юмор и развлечения",
+            "description": "Контент, предназначенный для развлечения аудитории: шутки, мемы, анекдоты, смешные видео и истории. Часто ориентирован на вирусное распространение и реакцию пользователей.",
+            "synonyms": ["Мемы", "Шутки", "Развлекательный контент", "Приколы", "Юмор"]
+        },
+        {
+            "name": "💻 Технологии",
+            "description": "Темы, связанные с IT, гаджетами, инновациями, программированием, стартапами и новыми технологиями. Включает новости из мира науки и техники.",
+            "synonyms": ["IT", "Техно", "Инновации", "Гаджеты", "Программирование"]
+        },
+        {
+            "name": "💰 Экономика",
+            "description": "Финансовая аналитика, макроэкономика, инвестиции, инфляция, валютные рынки и бизнес-тенденции. Часто сопровождается графиками и экспертными комментариями.",
+            "synonyms": ["Финансы", "Инвестиции", "Бизнес-экономика", "Рынки", "Аналитика"]
+        },
+        {
+            "name": "🏢 Бизнес и стартапы",
+            "description": "Темы предпринимательства, управления, стартап-культуры и личной эффективности в бизнесе. Часто охватывает кейсы и советы по развитию компаний.",
+            "synonyms": ["Предпринимательство", "Стартапы", "Бизнес-развитие", "Менеджмент", "Финансовое управление"]
+        },
+        {
+            "name": "₿ Криптовалюты",
+            "description": "Информация о блокчейне, криптовалютах, NFT и DeFi. Аналитика рынка, прогнозы и обучающие материалы по цифровым активам.",
+            "synonyms": ["Блокчейн", "Bitcoin", "Crypto", "DeFi", "NFT"]
+        },
+        {
+            "name": "✈️ Путешествия",
+            "description": "Описание стран, маршрутов, лайфхаки для туристов, советы по бронированию, фотографии достопримечательностей и личный опыт путешествий.",
+            "synonyms": ["Туризм", "Поездки", "Отдых", "Путеводители", "География"]
+        },
+        {
+            "name": "📢 Маркетинг, PR, реклама",
+            "description": "Статьи и кейсы по продвижению брендов, анализ рекламных кампаний, тренды digital-маркетинга и социальные сети как инструмент бизнеса.",
+            "synonyms": ["Digital", "Реклама", "Продвижение", "Маркетинг", "PR"]
+        },
+        {
+            "name": "🧠 Психология",
+            "description": "Посты о человеческом поведении, эмоциях, мотивации, саморазвитии и межличностных отношениях. Часто включает советы по личностному росту.",
+            "synonyms": ["Саморазвитие", "Сознание", "Психотерапия", "Мотивация", "Эмоции"]
+        },
+        {
+            "name": "🎨 Дизайн",
+            "description": "Темы визуального оформления, UX/UI, графического дизайна, брендинга и эстетики. Часто сопровождаются портфолио и вдохновением.",
+            "synonyms": ["UX/UI", "Графика", "Иллюстрации", "Брендинг", "Архитектура визуала"]
+        },
+        {
+            "name": "🏛️ Политика",
+            "description": "Публикации о государственных решениях, выборах, геополитике, международных отношениях и политических движениях.",
+            "synonyms": ["Геополитика", "Власть", "Выборы", "Политические новости", "Общество"]
+        },
+        {
+            "name": "🖼️ Искусство",
+            "description": "Контент о живописи, кино, театре, скульптуре, музыке и современных формах искусства. Часто обсуждаются культурные события и выставки.",
+            "synonyms": ["Культура", "Театр", "Живопись", "Музыка", "Киноискусство"]
+        },
+        {
+            "name": "⚖️ Право",
+            "description": "Материалы о юриспруденции, гражданском и уголовном праве, законодательстве и юридических консультациях.",
+            "synonyms": ["Юриспруденция", "Закон", "Адвокатура", "Правила", "Законодательство"]
+        },
+        {
+            "name": "🎓 Образование",
+            "description": "Каналы о школьном и высшем образовании, онлайн-курсах, самообучении и методиках преподавания.",
+            "synonyms": ["Учёба", "Курсы", "Самообучение", "Обучение", "Знания"]
+        },
+        {
+            "name": "📚 Книги",
+            "description": "Обзоры литературы, рекомендации по чтению, рецензии и цитаты из художественных и научных произведений.",
+            "synonyms": ["Литература", "Рецензии", "Чтение", "Библиотека", "Классика"]
+        },
+        {
+            "name": "🏋️ Здоровье и фитнес",
+            "description": "Советы по питанию, тренировкам, здоровому образу жизни, восстановлению и спортивной мотивации.",
+            "synonyms": ["Фитнес", "Питание", "Спорт", "ЗОЖ", "Тренировки"]
+        },
+        {
+            "name": "🍽️ Еда и кулинария",
+            "description": "Рецепты, советы по готовке, ресторанные обзоры и фото блюд. Часто включает лайфхаки и видеоуроки.",
+            "synonyms": ["Кулинария", "Рецепты", "Еда", "Готовка", "Рестораны"]
+        },
+        {
+            "name": "🎮 Игры",
+            "description": "Новости игровой индустрии, обзоры игр, киберспорт, стриминг и игровая культура.",
+            "synonyms": ["Гейминг", "Игровая индустрия", "Киберспорт", "Консоли", "PC игры"]
+        },
+        {
+            "name": "📱 Telegram",
+            "description": "Информация и новости о Telegram, подборки каналов, инструкции, обновления и полезные функции приложения.",
+            "synonyms": ["Телеграм", "Мессенджеры", "Чаты", "Каналы", "Социальные сети"]
+        },
+        {
+            "name": "🌿 Природа",
+            "description": "Материалы о флоре, фауне, экологии, природе, животном мире и охране окружающей среды.",
+            "synonyms": ["Экология", "Животные", "Растения", "Природные ресурсы", "Охрана природы"]
+        },
+        {
+            "name": "🏡 Интерьер и строительство",
+            "description": "Темы ремонта, дизайна, архитектуры, благоустройства и обустройства жилья. Часто встречаются слова 'ремонт', 'интерьер', 'дизайн', 'планировка', 'совет строителя'.",
+            "synonyms": ["Дизайн интерьера", "Ремонт", "Строительство", "Благоустройство", "Архитектура"]
+        },
+        {
+            "name": "⛪ Религия",
+            "description": "Публикации о вере, духовности, религиозных праздниках, философии, традициях разных конфессий. Тон уважительный, часто содержит цитаты и размышления о смысле жизни.",
+            "synonyms": ["Духовность", "Вера", "Религиозные традиции", "Философия", "Праздники"]
+        },
+        {
+            "name": "🎬 Видео и фильмы",
+            "description": "Обзоры фильмов, рецензии, трейлеры, рекомендации по просмотру, обсуждения актёров, режиссёров, жанров и киноиндустрии.",
+            "synonyms": ["Кино", "Фильмы", "Рецензии", "Трейлеры", "Кинематограф"]
+        },
+        {
+            "name": "🧳 Карьерa",
+            "description": "Материалы о профессиональном росте, поиске работы, карьерных возможностях, навыках и личностном развитии в профессиональной сфере.",
+            "synonyms": ["Работа", "Карьерный рост", "Профессии", "Рабочие навыки", "HR"]
+        }
     ]
     
     config = get_config()
@@ -1374,7 +1602,11 @@ async def _add_default_topics_async():
         added_topics = []
         skipped_topics = []
         
-        for name, description in default_topics:
+        for topic in default_topics:
+            name = topic['name']
+            description = topic['description']
+            synonyms = topic.get('synonyms', [])
+            
             # Проверяем, не существует ли уже такая тема
             existing = await conn.fetchval(
                 "SELECT id FROM topics WHERE name = $1",
@@ -1385,16 +1617,17 @@ async def _add_default_topics_async():
                 skipped_topics.append(name)
                 continue
             
-            # Добавляем новую тему
+            # Добавляем новую тему с синонимами
             topic_id = await conn.fetchval(
-                "INSERT INTO topics (name, description, created_at) VALUES ($1, $2, NOW()) RETURNING id",
-                name, description
+                "INSERT INTO topics (name, description, synonyms, created_at) VALUES ($1, $2, $3, NOW()) RETURNING id",
+                name, description, synonyms
             )
             
             added_topics.append({
                 "id": topic_id,
                 "name": name,
-                "description": description
+                "description": description,
+                "synonyms": synonyms
             })
         
         return {
@@ -1426,6 +1659,119 @@ def export_clustering_results():
         
     except Exception as e:
         logger.error(f"Ошибка экспорта результатов кластеризации: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+@pro_bp.route('/api/model/info', methods=['GET'])
+def get_model_info():
+    """Получить информацию о текущей модели эмбеддингов"""
+    try:
+        from pro_mode.embedding_service import embedding_service
+        
+        model_name = embedding_service.provider.model_name
+        dimension = embedding_service.provider.get_dimension()
+        
+        # Статистика модели
+        model_stats = {
+            'sberbank-ai/sbert_large_nlu_ru': {
+                'name': 'sberbank-ai/sbert_large_nlu_ru',
+                'display_name': 'SBERT Large NLU Russian',
+                'dimension': 1024,
+                'avg_similarity': 0.77,
+                'clustering_quality': 'Плохое',
+                'single_clusters': '30%',
+                'performance': 'Медленная',
+                'description': 'Русскоязычная модель с высокой размерностью, но плохим качеством кластеризации'
+            },
+            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': {
+                'name': 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+                'display_name': 'Paraphrase Multilingual MiniLM L12 v2',
+                'dimension': 384,
+                'avg_similarity': 0.219,
+                'clustering_quality': 'Отличное',
+                'single_clusters': '0%',
+                'performance': 'Быстрая',
+                'description': 'Многоязычная модель с оптимальным качеством кластеризации'
+            },
+            'sentence-transformers/all-MiniLM-L6-v2': {
+                'name': 'sentence-transformers/all-MiniLM-L6-v2',
+                'display_name': 'All MiniLM L6 v2',
+                'dimension': 384,
+                'avg_similarity': 0.25,
+                'clustering_quality': 'Хорошее',
+                'single_clusters': '5%',
+                'performance': 'Быстрая',
+                'description': 'Компактная многоязычная модель с хорошим качеством'
+            }
+        }
+        
+        current_model = model_stats.get(model_name, model_stats['sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'])
+        
+        return jsonify({
+            "status": "ok",
+            "current_model": current_model,
+            "available_models": list(model_stats.values())
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения информации о модели: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+@pro_bp.route('/api/model/switch', methods=['POST'])
+def switch_model():
+    """Переключить модель эмбеддингов"""
+    try:
+        data = request.get_json()
+        model_name = data.get('model_name')
+        
+        if not model_name:
+            return jsonify({
+                "status": "error",
+                "error": "model_name обязателен"
+            }), 400
+        
+        # Валидация модели
+        valid_models = [
+            'sberbank-ai/sbert_large_nlu_ru',
+            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+            'sentence-transformers/all-MiniLM-L6-v2'
+        ]
+        
+        if model_name not in valid_models:
+            return jsonify({
+                "status": "error",
+                "error": f"Неподдерживаемая модель: {model_name}"
+            }), 400
+        
+        # Обновляем модель в сервисе
+        from pro_mode.embedding_service import embedding_service
+        embedding_service.provider.model_name = model_name
+        
+        # Обновляем размерность
+        model_dimensions = {
+            'sberbank-ai/sbert_large_nlu_ru': 1024,
+            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': 384,
+            'sentence-transformers/all-MiniLM-L6-v2': 384
+        }
+        embedding_service.provider.dimension = model_dimensions[model_name]
+        
+        # Сбрасываем загруженную модель для перезагрузки
+        embedding_service.provider._model = None
+        
+        return jsonify({
+            "status": "ok",
+            "message": f"Модель переключена на {model_name}",
+            "model_name": model_name,
+            "dimension": model_dimensions[model_name]
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка переключения модели: {e}")
         return jsonify({
             "status": "error",
             "error": str(e)
