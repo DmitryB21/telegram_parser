@@ -1,5 +1,6 @@
 .env
 *.session
+telegram_parser.session
 __pycache__/
 .csv
 /telegram_parser/temp/
