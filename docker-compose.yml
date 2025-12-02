@@ -1,7 +1,8 @@
 version: '3.8'
 
-# Примечание: PostgreSQL, Redis и Qdrant развернуты на удаленном сервере
-# Настройте переменные окружения в .env файле для подключения к удаленным сервисам
+# Примечание: PostgreSQL, Redis и Qdrant развернуты на том же сервере, что и приложение
+# Используется network_mode: host для доступа к localhost сервисам
+# Настройте переменные окружения в .env файле для подключения к локальным сервисам
 
 services:
   # Flask веб-приложение
@@ -16,18 +17,18 @@ services:
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
       TELEGRAM_PHONE_NUMBER: ${TELEGRAM_PHONE_NUMBER}
       
-      # PostgreSQL (удаленный сервер)
+      # PostgreSQL (локальный сервер)
       POSTGRES_DSN: ${POSTGRES_DSN}
       POSTGRES_CUSTOMER_DSN: ${POSTGRES_CUSTOMER_DSN}
       
-      # Redis (удаленный сервер)
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT}
+      # Redis (локальный сервер)
+      REDIS_HOST: ${REDIS_HOST:-127.0.0.1}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       
-      # Qdrant (удаленный сервер)
-      QDRANT_HOST: ${QDRANT_HOST}
-      QDRANT_PORT: ${QDRANT_PORT}
+      # Qdrant (локальный сервер)
+      QDRANT_HOST: ${QDRANT_HOST:-127.0.0.1}
+      QDRANT_PORT: ${QDRANT_PORT:-6333}
       
       # OpenAI
       OPENAI_API_KEY: ${OPENAI_API_KEY}
@@ -49,8 +50,7 @@ services:
       - sessions_data:/app/data/sessions
     ports:
       - "5000:5000"
-    networks:
-      - telegram_parser_network
+    network_mode: host
     restart: unless-stopped
     command: python app.py
 
@@ -66,18 +66,18 @@ services:
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
       TELEGRAM_PHONE_NUMBER: ${TELEGRAM_PHONE_NUMBER}
       
-      # PostgreSQL (удаленный сервер)
+      # PostgreSQL (локальный сервер)
       POSTGRES_DSN: ${POSTGRES_DSN}
       POSTGRES_CUSTOMER_DSN: ${POSTGRES_CUSTOMER_DSN}
       
-      # Redis (удаленный сервер)
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT}
+      # Redis (локальный сервер)
+      REDIS_HOST: ${REDIS_HOST:-127.0.0.1}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       
-      # Qdrant (удаленный сервер)
-      QDRANT_HOST: ${QDRANT_HOST}
-      QDRANT_PORT: ${QDRANT_PORT}
+      # Qdrant (локальный сервер)
+      QDRANT_HOST: ${QDRANT_HOST:-127.0.0.1}
+      QDRANT_PORT: ${QDRANT_PORT:-6333}
       
       # OpenAI
       OPENAI_API_KEY: ${OPENAI_API_KEY}
@@ -97,8 +97,7 @@ services:
       - ./artifacts:/app/artifacts:rw
       - models_cache:/app/data/models
       - sessions_data:/app/data/sessions
-    networks:
-      - telegram_parser_network
+    network_mode: host
     restart: unless-stopped
     command: python huey_consumer.py
 
@@ -107,8 +106,4 @@ volumes:
     driver: local
   sessions_data:
     driver: local
-
-networks:
-  telegram_parser_network:
-    driver: bridge
 

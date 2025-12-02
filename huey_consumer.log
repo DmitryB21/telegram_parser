@@ -156133,3 +156133,197 @@ ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 5432)
 2025-12-02 15:27:34,349 - pro_mode.topic_modeling_service - INFO - ✅ Выгружено 50 постов для кластеризации
 2025-12-02 15:27:34,350 - pro_mode.topic_modeling_service - INFO - 📊 Обработка 50 постов...
 2025-12-02 15:27:34,366 - pro_mode.topic_modeling_service - INFO - 🎓 Обучение BERTopic...
+2025-12-02 15:28:23,519 - pro_mode.topic_modeling_service - INFO - ✅ Модель обучена:
+2025-12-02 15:28:23,520 - pro_mode.topic_modeling_service - INFO -    - Найдено тем: 9
+2025-12-02 15:28:23,524 - pro_mode.topic_modeling_service - INFO -    - Шум (outliers): 5
+2025-12-02 15:28:23,524 - pro_mode.topic_modeling_service - INFO -    - Средний размер темы: 5.6
+2025-12-02 15:28:23,541 - pro_mode.topic_modeling_service - INFO - BERTopic завершен: найдено 9 тем
+2025-12-02 15:28:23,560 - pro_mode.topic_modeling_service - INFO - 💾 Сохранение результатов тематического моделирования в PostgreSQL...
+2025-12-02 15:28:23,561 - pro_mode.topic_modeling_service - INFO - Выгрузка данных из posts_clustering (лимит: 50000)...
+2025-12-02 15:28:23,574 - httpx - INFO - HTTP Request: GET http://127.0.0.1:6333/collections "HTTP/1.1 200 OK"
+2025-12-02 15:28:23,605 - httpx - INFO - HTTP Request: POST http://127.0.0.1:6333/collections/posts_clustering/points/count "HTTP/1.1 200 OK"
+2025-12-02 15:28:23,681 - httpx - INFO - HTTP Request: POST http://127.0.0.1:6333/collections/posts_clustering/points/scroll "HTTP/1.1 200 OK"
+2025-12-02 15:28:23,742 - pro_mode.topic_modeling_service - INFO - ✅ Выгружено 50 постов для кластеризации
+2025-12-02 15:28:23,915 - pro_mode.topic_modeling_service - INFO - 📝 Генерация заголовков через OpenAI для 9 тем...
+2025-12-02 15:28:23,942 - pro_mode.topic_modeling_service - INFO - 🔧 Инициализация OpenAI TitleGenerator: модель gpt-3.5-turbo
+2025-12-02 15:28:24,531 - pro_mode.openai_title_generator - INFO - 🔧 Инициализация OpenAI TitleGenerator: модель gpt-3.5-turbo
+2025-12-02 15:28:24,531 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 3...
+2025-12-02 15:28:24,534 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 3
+2025-12-02 15:28:24,535 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:24,535 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:24,536 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 3 подготовлен (1477 символов)
+2025-12-02 15:28:24,537 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 3 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:28,860 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:28,865 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 3: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:28,866 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: the, of и in...
+2025-12-02 15:28:29,017 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 1/9 (тема 3)
+2025-12-02 15:28:29,030 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 0...
+2025-12-02 15:28:29,031 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 0
+2025-12-02 15:28:29,034 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,035 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,038 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 0 подготовлен (927 символов)
+2025-12-02 15:28:29,039 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 0 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,078 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,080 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 0: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,081 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: rtrussian, rt и 1700...
+2025-12-02 15:28:29,104 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 2/9 (тема 0)
+2025-12-02 15:28:29,115 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 6...
+2025-12-02 15:28:29,116 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 6
+2025-12-02 15:28:29,118 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,119 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,120 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 6 подготовлен (1112 символов)
+2025-12-02 15:28:29,122 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 6 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,160 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,162 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 6: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,163 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: 1700, rt и max...
+2025-12-02 15:28:29,178 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 3/9 (тема 6)
+2025-12-02 15:28:29,190 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 2...
+2025-12-02 15:28:29,191 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 2
+2025-12-02 15:28:29,192 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,193 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,194 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 2 подготовлен (1795 символов)
+2025-12-02 15:28:29,195 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 2 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,231 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,236 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 2: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,242 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: euractiv, 2022 и rt...
+2025-12-02 15:28:29,282 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 4/9 (тема 2)
+2025-12-02 15:28:29,293 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 4...
+2025-12-02 15:28:29,295 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 4
+2025-12-02 15:28:29,295 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,296 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,301 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 4 подготовлен (1313 символов)
+2025-12-02 15:28:29,302 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 4 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,345 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,348 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 4: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,348 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: politico, max и rt...
+2025-12-02 15:28:29,362 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 5/9 (тема 4)
+2025-12-02 15:28:29,377 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 5...
+2025-12-02 15:28:29,377 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 5
+2025-12-02 15:28:29,378 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,379 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,380 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 5 подготовлен (887 символов)
+2025-12-02 15:28:29,381 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 5 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,420 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,423 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 5: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,424 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: 1900, 17 и 11...
+2025-12-02 15:28:29,440 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 6/9 (тема 5)
+2025-12-02 15:28:29,454 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 1...
+2025-12-02 15:28:29,455 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 1
+2025-12-02 15:28:29,456 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,457 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,457 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 1 подготовлен (1694 символов)
+2025-12-02 15:28:29,459 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 1 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,491 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,493 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 1: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,494 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: 2021, 80 и telegram...
+2025-12-02 15:28:29,514 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 7/9 (тема 1)
+2025-12-02 15:28:29,525 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 7...
+2025-12-02 15:28:29,526 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 7
+2025-12-02 15:28:29,526 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,527 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,530 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 7 подготовлен (1203 символов)
+2025-12-02 15:28:29,531 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 7 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,572 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,574 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 7: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,575 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: cas, fis и 19...
+2025-12-02 15:28:29,590 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 8/9 (тема 7)
+2025-12-02 15:28:29,599 - pro_mode.topic_modeling_service - INFO -    Генерация заголовка через OpenAI для темы 8...
+2025-12-02 15:28:29,600 - pro_mode.openai_title_generator - INFO -    🔄 generate_title вызван для темы 8
+2025-12-02 15:28:29,603 - pro_mode.openai_title_generator - INFO -    📊 Параметры: keywords=10, sample_texts=3, max_tokens=50
+2025-12-02 15:28:29,605 - pro_mode.openai_title_generator - INFO -    📝 Используется 3 примеров текстов
+2025-12-02 15:28:29,608 - pro_mode.openai_title_generator - INFO -    📝 Промпт для темы 8 подготовлен (1460 символов)
+2025-12-02 15:28:29,609 - pro_mode.openai_title_generator - INFO -    🚀 Начало генерации заголовка для темы 8 через OpenAI gpt-3.5-turbo...
+2025-12-02 15:28:29,638 - httpx - INFO - HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 403 Forbidden"
+2025-12-02 15:28:29,640 - pro_mode.openai_title_generator - ERROR -    ❌ Ошибка генерации заголовка для темы 8: Error code: 403 - {'error': {'code': 'unsupported_country_region_territory', 'message': 'Country, region, or territory not supported', 'param': None, 'type': 'request_forbidden'}}
+2025-12-02 15:28:29,642 - pro_mode.topic_modeling_service - INFO -    ✅ Заголовок сгенерирован через OpenAI: exxon, 150 и 220...
+2025-12-02 15:28:29,656 - pro_mode.topic_modeling_service - INFO - Генерация заголовков: 9/9 (тема 8)
+2025-12-02 15:28:29,673 - pro_mode.topic_modeling_service - INFO - ✅ Сохранение завершено:
+2025-12-02 15:28:29,674 - pro_mode.topic_modeling_service - INFO -    - Создано кластеров: 9
+2025-12-02 15:28:29,675 - pro_mode.topic_modeling_service - INFO -    - Привязано постов: 45
+2025-12-02 15:28:29,675 - pro_mode.topic_modeling_service - INFO - 🧹 Освобождение памяти OpenAI после генерации заголовков...
+2025-12-02 15:28:30,339 - pro_mode.topic_modeling_service - INFO - Сохранено 9 кластеров, привязано 45 постов
+2025-12-02 15:28:30,371 - pro_mode.classification_service - INFO - Используется FRIDA провайдер эмбеддингов для классификации (device=cpu)
+2025-12-02 15:28:30,375 - pro_mode.classification_service - INFO - Используется FRIDA провайдер эмбеддингов для классификации (device=cpu)
+2025-12-02 15:28:30,386 - pro_mode.classification_service - INFO - 🚀 Запуск классификации сообщений в рамках пайплайна...
+2025-12-02 15:28:30,612 - pro_mode.classification_service - INFO - Подготовка эталонов тем с categorize_topic (12 тем)...
+2025-12-02 15:28:30,639 - pro_mode.topic_modeling_service - INFO - Загрузка модели FRIDA: ai-forever/FRIDA на устройстве: cpu
+2025-12-02 15:28:31,192 - sentence_transformers.SentenceTransformer - INFO - Load pretrained SentenceTransformer: ai-forever/FRIDA
+2025-12-02 15:28:42,900 - huggingface_hub.utils._http - WARNING - '(ReadTimeoutError("HTTPSConnectionPool(host='huggingface.co', port=443): Read timed out. (read timeout=10)"), '(Request ID: e2a0f5c8-f48d-47ad-8dcc-5b5c7f09952b)')' thrown while requesting HEAD https://huggingface.co/ai-forever/FRIDA/resolve/main/./README.md
+2025-12-02 15:28:43,009 - huggingface_hub.utils._http - WARNING - Retrying in 1s [Retry 1/5].
+2025-12-02 15:28:49,264 - sentence_transformers.SentenceTransformer - INFO - 7 prompts are loaded, with the keys: ['paraphrase', 'search_query', 'search_document', 'categorize', 'categorize_sentiment', 'categorize_topic', 'categorize_entailment']
+2025-12-02 15:29:11,743 - pro_mode.topic_modeling_service - INFO - ✅ FRIDA модель загружена, размерность: 1536
+2025-12-02 15:29:36,765 - pro_mode.topic_modeling_service - INFO -    📊 Параметры encode: 12 текстов, batch_size=16, avg_length=401 символов, total_chars=4814
+2025-12-02 15:32:31,831 - pro_mode.classification_service - INFO - ✅ Подготовлено 12 эталонов тем (кешировано)
+2025-12-02 15:32:34,232 - pro_mode.classification_service - INFO - 📋 Найдено сообщений для классификации: 50
+2025-12-02 15:32:34,294 - pro_mode.classification_service - INFO - Загрузка названий тем...
+2025-12-02 15:32:35,179 - pro_mode.topic_modeling_service - INFO -    📊 Параметры encode: 50 текстов, batch_size=16, avg_length=463 символов, total_chars=23172
+2025-12-02 15:41:58,484 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16798
+2025-12-02 15:41:58,643 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16799
+2025-12-02 15:41:58,871 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16800
+2025-12-02 15:41:59,116 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16802
+2025-12-02 15:41:59,403 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16803
+2025-12-02 15:41:59,599 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16804
+2025-12-02 15:41:59,799 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16807
+2025-12-02 15:41:59,935 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16808
+2025-12-02 15:42:00,109 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16809
+2025-12-02 15:42:00,319 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16810
+2025-12-02 15:42:00,609 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16811
+2025-12-02 15:42:00,880 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16819
+2025-12-02 15:42:01,016 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16886
+2025-12-02 15:42:01,133 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16880
+2025-12-02 15:42:01,295 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16878
+2025-12-02 15:42:01,487 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16879
+2025-12-02 15:42:01,644 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16881
+2025-12-02 15:42:01,863 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16882
+2025-12-02 15:42:02,054 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16883
+2025-12-02 15:42:02,180 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16884
+2025-12-02 15:42:02,292 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16885
+2025-12-02 15:42:02,561 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16887
+2025-12-02 15:42:02,765 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16888
+2025-12-02 15:42:02,984 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16889
+2025-12-02 15:42:03,182 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16890
+2025-12-02 15:42:03,356 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16891
+2025-12-02 15:42:03,519 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16892
+2025-12-02 15:42:03,699 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16899
+2025-12-02 15:42:03,976 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16893
+2025-12-02 15:42:04,209 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16898
+2025-12-02 15:42:04,346 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16900
+2025-12-02 15:42:04,470 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16901
+2025-12-02 15:42:04,749 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16918
+2025-12-02 15:42:04,952 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16921
+2025-12-02 15:42:05,164 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16958
+2025-12-02 15:42:05,367 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16959
+2025-12-02 15:42:05,561 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16961
+2025-12-02 15:42:05,703 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16962
+2025-12-02 15:42:05,853 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16980
+2025-12-02 15:42:06,114 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16998
+2025-12-02 15:42:06,324 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 16999
+2025-12-02 15:42:06,435 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17002
+2025-12-02 15:42:06,688 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17003
+2025-12-02 15:42:06,850 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17005
+2025-12-02 15:42:06,979 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17006
+2025-12-02 15:42:07,120 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17007
+2025-12-02 15:42:07,258 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17018
+2025-12-02 15:42:07,379 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17019
+2025-12-02 15:42:07,493 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17020
+2025-12-02 15:42:07,601 - pro_mode.classification_service - INFO - 💾 Сохранено 1/1 классификаций для сообщения 17021
+2025-12-02 15:42:07,609 - pro_mode.classification_service - INFO - 📊 Прогресс классификации: 50/50 (50 обработано, 50 классифицировано, 0 ошибок)
+2025-12-02 15:42:07,610 - pro_mode.classification_service - INFO - ✅ Классификация завершена: 50 обработано, 50 классифицировано, 0 ошибок (успешность: 100.0%)
+2025-12-02 15:42:07,675 - pro_mode.topic_modeling_service - INFO - Классификация завершена: 50 обработано, 50 классифицировано (100.0%)
+2025-12-02 15:42:07,862 - pro_mode.topic_modeling_service - WARNING - ⚠️ Ошибка получения данных классификации: column mt.confidence_score does not exist
+2025-12-02 15:42:07,917 - pro_mode.topic_modeling_service - INFO - 📝 Отчет тематического моделирования сохранен в D:\PythonProject\telegram_parser\artifacts\topic_modeling\topic_modeling.json
+2025-12-02 15:42:07,920 - pro_mode.topic_modeling_service - INFO - ✅ Пайплайн тематического моделирования завершен успешно
+2025-12-02 15:42:07,920 - pro_mode.topic_modeling_service - INFO -    Проиндексировано постов: 50
+2025-12-02 15:42:07,922 - pro_mode.topic_modeling_service - INFO -    Найдено тем: 9
+2025-12-02 15:42:07,922 - pro_mode.topic_modeling_service - INFO -    Создано кластеров: 9
+2025-12-02 15:42:07,923 - pro_mode.topic_modeling_service - INFO -    Привязано постов: 45
+2025-12-02 15:42:07,923 - pro_mode.topic_modeling_service - INFO -    Время выполнения: 1527.90 сек
+2025-12-02 15:42:08,052 - pro_mode.tasks_pro - INFO - ✅ Задача тематического моделирования завершена
+2025-12-02 15:42:08,057 - pro_mode.tasks_pro - INFO -    Результат: {'posts_indexed': 50, 'topics_found': 9, 'clusters_created': 9, 'posts_linked': 45, 'execution_time': 1527.902248999977, 'metrics': {'execution_time_sec': 1527.9, 'posts_indexed': 50, 'documents_in_model': 50, 'topics_found': 9, 'avg_cluster_size': 5, 'posts_in_clusters_pct': 90.0, 'noise_pct': 10.0, 'cluster_size_distribution': {4: 3, 9: 1, 3: 3, 7: 1, 8: 1}, 'word_cloud': [{'text': '', 'weight': 20}, {'text': 'max', 'weight': 5}, {'text': 'rt', 'weight': 4}, {'text': '1700', 'weight': 3}, {'text': 'telegram', 'weight': 3}, {'text': '2026', 'weight': 2}, {'text': 'the', 'weight': 1}, {'text': 'of', 'weight': 1}, {'text': 'in', 'weight': 1}, {'text': 'pokrovsk', 'weight': 1}, {'text': 'and', 'weight': 1}, {'text': 'vovchansk', 'weight': 1}, {'text': 'to', 'weight': 1}, {'text': 'just', 'weight': 1}, {'text': 'tanker', 'weight': 1}, {'text': 'black', 'weight': 1}, {'text': 'rtrussian', 'weight': 1}, {'text': 'euractiv', 'weight': 1}, {'text': '2022', 'weight': 1}, {'text': '140', 'weight': 1}, {'text': 'getty', 'weight': 1}, {'text': 'images', 'weight': 1}, {'text': '105', 'weight': 1}, {'text': '324', 'weight': 1}, {'text': '130', 'weight': 1}, {'text': 'politico', 'weight': 1}, {'text': '1900', 'weight': 1}, {'text': '17', 'weight': 1}, {'text': '11', 'weight': 1}, {'text': '1400', 'weight': 1}, {'text': '50', 'weight': 1}, {'text': '18', 'weight': 1}, {'text': '15', 'weight': 1}, {'text': '10', 'weight': 1}, {'text': '2021', 'weight': 1}, {'text': '80', 'weight': 1}, {'text': '35', 'weight': 1}, {'text': '2025', 'weight': 1}, {'text': '2019', 'weight': 1}, {'text': '1586', 'weight': 1}, {'text': '100', 'weight': 1}, {'text': '114', 'weight': 1}, {'text': '40', 'weight': 1}, {'text': 'cas', 'weight': 1}, {'text': 'fis', 'weight': 1}, {'text': '19', 'weight': 1}, {'text': 'ibsf', 'weight': 1}, {'text': '21', 'weight': 1}, {'text': '22', 'weight': 1}, {'text': 'exxon', 'weight': 1}], 'sample_clusters': [{'topic_id': 3, 'title': 'the, of и in', 'keywords': ['the', 'of', 'in', 'pokrovsk', 'and'], 'size': 4, 'sample': 'Женщины наряду с мужчинами должны служить в армии после окончания конфликта, убеждены на Украине. \n\nЧлен комитета Рады по нацбезопасности и обороне заявил, что пока закона о принудительной мобилизации'}, {'topic_id': 0, 'title': 'rtrussian, rt и 1700', 'keywords': ['rtrussian', 'rt', '1700', 'telegram', 'max'], 'size': 9, 'sample': 'Машина спецпосланника президента РФ Дмитриева заехала на территорию Внуково. Там он встретит Уиткоффа.\n\nПереговоры с Путиным начнутся ориентировочно после 17:00 мск. \n\nСледите за главными новостями в '}, {'topic_id': 6, 'title': '1700, rt и max', 'keywords': ['1700', 'rt', 'max', '', ''], 'size': 3, 'sample': 'На переговорах Путина и Уиткоффа будет также присутствовать зять Трампа бизнесмен Джаред Кушнер, сообщил Песков. \n\nВстреча начнётся после 17:00 мск.\n\n🟩 Подписаться на RT: ТГ | Зеркало | MAX'}, {'topic_id': 2, 'title': 'euractiv, 2022 и rt', 'keywords': ['euractiv', '2022', 'rt', 'max', '140'], 'size': 7, 'sample': 'Партия Порошенко в очередной раз заблокировала трибуну Верховной рады. Депутаты требуют отставки правительства. \n\nРанее представители «Евросолидарности» блокировали трибуну при обсуждении отставки мин'}, {'topic_id': 4, 'title': 'politico, max и rt', 'keywords': ['politico', 'max', 'rt', '1700', 'telegram'], 'size': 4, 'sample': 'Украине придётся пойти на «болезненные уступки» для мирного соглашения, возможно, даже нужно будет провести референдум, заявил глава МИД Германии Вадефуль.\n\n🟩 Подписаться на RT: ТГ | Зеркало | MAX'}, {'topic_id': 5, 'title': '1900, 17 и 11', 'keywords': ['1900', '17', '11', '1400', '50'], 'size': 4, 'sample': 'Билеты на первое представление балета «Щелкунчик» 17 декабря раскупили на сайте Большого театра за два часа.\n\n🟩 Подписаться на RT: ТГ | Зеркало | MAX'}, {'topic_id': 1, 'title': '2021, 80 и telegram', 'keywords': ['2021', '80', 'telegram', '35', '2025'], 'size': 8, 'sample': 'Обманутые по «бабушкиной схеме» покупатели квартир теперь дают советы, как обезопасить себя: полиграф, комиссия из психиатров на сделке и видеофиксация.   \n\nПострадавшие от действий мошенников в профи'}, {'topic_id': 7, 'title': 'cas, fis и 19', 'keywords': ['cas', 'fis', '19', 'ibsf', '21'], 'size': 3, 'sample': 'Российских спортсменов допустили до турниров Международной федерации лыжного спорта и сноуборда в нейтральном статусе, сообщил Михаил Дегтярев.'}, {'topic_id': 8, 'title': 'exxon, 150 и 220', 'keywords': ['exxon', '150', '220', '05', 'mobil'], 'size': 3, 'sample': 'Locations Of US Carrier Strike Groups – December 2, 2025'}], 'title_generation_avg_sec': 0.523, 'title_generation_count': 9, 'qdrant_batches_total': 2, 'qdrant_points_total': 100, 'resource_usage': {'peak_ram_gb': 1.67}, 'step_timings': {'fetch_posts': 0.33, 'frida_embeddings': 469.17, 'gte_embeddings': 141.34, 'bertopic': 49.79, 'classification': 817.26}, 'last_run_at': '2025-12-02T12:42:07.701724'}, 'classification': {'total_messages': 50, 'processed': 50, 'classified': 50, 'errors': 0, 'success_rate': 100.0}}
+2025-12-02 15:42:08,068 - huey - INFO - pro_mode.tasks_pro.run_topic_modeling_pipeline: c47c5014-f870-4144-8c82-7cdc825d1bbb executed in 1562.500s
+2025-12-02 15:44:31,083 - huey.consumer - INFO - Received SIGINT
+2025-12-02 15:44:31,097 - huey.consumer - INFO - Shutting down gracefully...
+2025-12-02 15:44:31,727 - huey.consumer - INFO - All workers have stopped.
+2025-12-02 15:44:31,732 - huey.consumer - INFO - Consumer exiting.
+2025-12-02 15:44:31,735 - __main__ - INFO - 🎯 Запуск huey_consumer.py как главного модуля
+2025-12-02 15:44:32,286 - __main__ - INFO - ✅ Завершение работы Telegram клиента не требуется (клиенты управляются в задачах)

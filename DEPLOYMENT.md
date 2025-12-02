@@ -14,6 +14,10 @@
    - RAM: 8+ GB
    - Диск: 50+ GB (для моделей и данных)
    - Сеть: стабильное подключение к интернету
+   - **Локальные сервисы (должны быть установлены на том же сервере):**
+     - PostgreSQL: `127.0.0.1:5432` (база: `indlab_db`, пользователь: `indlab_user`)
+     - Redis: `127.0.0.1:6379` (пароль: `indlab_redis_pass`)
+     - Qdrant: `127.0.0.1:6333`
 
 3. **Внешние сервисы:**
    - Telegram API credentials (API ID и API Hash)
@@ -67,7 +71,7 @@ nano .env
 
 ### 2.2 Заполнение переменных окружения
 
-**⚠️ ВАЖНО:** PostgreSQL, Redis и Qdrant развернуты на удаленном сервере `3.212.39.106`.
+**⚠️ ВАЖНО:** PostgreSQL, Redis и Qdrant должны быть установлены и запущены на том же сервере, что и приложение.
 
 ```env
 # Telegram API credentials (ОБЯЗАТЕЛЬНО)
@@ -75,17 +79,17 @@ TELEGRAM_API_ID=your_telegram_api_id
 TELEGRAM_API_HASH=your_telegram_api_hash
 TELEGRAM_PHONE_NUMBER=+1234567890
 
-# PostgreSQL (удаленный сервер)
-POSTGRES_DSN=postgresql://indlab_user:indlab_pass@3.212.39.106:5432/indlab_db
-POSTGRES_CUSTOMER_DSN=postgresql://indlab_user:indlab_pass@3.212.39.106:5432/telegram_data_customer
+# PostgreSQL (локальный сервер)
+POSTGRES_DSN=postgresql://indlab_user:indlab_pass@127.0.0.1:5432/indlab_db
+POSTGRES_CUSTOMER_DSN=postgresql://indlab_user:indlab_pass@127.0.0.1:5432/telegram_data_customer
 
-# Redis (удаленный сервер)
-REDIS_HOST=3.212.39.106
+# Redis (локальный сервер)
+REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=indlab_redis_pass
 
-# Qdrant (удаленный сервер)
-QDRANT_HOST=3.212.39.106
+# Qdrant (локальный сервер)
+QDRANT_HOST=127.0.0.1
 QDRANT_PORT=6333
 
 # OpenAI API (ОБЯЗАТЕЛЬНО для генерации заголовков)
@@ -138,31 +142,65 @@ scp telegram_parser.session user@your-server:/path/to/telegram_parser/
 
 ### 4.1 Настройка config.ini для Docker
 
-Приложение автоматически использует `config.ini.docker` при сборке Docker образа. Этот файл настроен для работы с Docker Compose и использует переменные окружения для хостов.
+Приложение автоматически использует `config.ini.docker` при сборке Docker образа. Этот файл настроен для работы с удаленными сервисами и использует переменные окружения для хостов.
 
-**Важно:** Если вы хотите использовать локальный `config.ini`, обновите его вручную:
+**Важно:** Убедитесь, что в `.env` файле указаны правильные адреса локальных сервисов:
+- PostgreSQL: `127.0.0.1:5432`
+- Redis: `127.0.0.1:6379`
+- Qdrant: `127.0.0.1:6333`
 
-```ini
-[redis]
-host = ENV:REDIS_HOST
-port = ENV:REDIS_PORT
+Конфигурация `config.ini.docker` автоматически использует переменные окружения:
+- `REDIS_HOST`, `REDIS_PORT` для Redis
+- `QDRANT_HOST`, `QDRANT_PORT` для Qdrant
+- `POSTGRES_DSN` для PostgreSQL
 
-[qdrant]
-host = ENV:QDRANT_HOST
-port = ENV:QDRANT_PORT
-```
+**Примечание:** Все сервисы (PostgreSQL, Redis, Qdrant) должны быть установлены и запущены на том же сервере, что и приложение. Docker контейнеры используют `network_mode: host` для доступа к localhost сервисам.
 
-Или скопируйте Docker конфигурацию:
+## 🐳 Шаг 5: Установка и запуск локальных сервисов
+
+### 5.1 Установка PostgreSQL
 
 ```bash
-cp config.ini.docker config.ini
+# Ubuntu/Debian
+sudo apt-get update
+sudo apt-get install postgresql postgresql-contrib
+
+# Создание базы данных и пользователя
+sudo -u postgres psql
+CREATE DATABASE indlab_db;
+CREATE USER indlab_user WITH PASSWORD 'indlab_pass';
+GRANT ALL PRIVILEGES ON DATABASE indlab_db TO indlab_user;
+\q
+
+# Настройка доступа (редактировать /etc/postgresql/*/main/pg_hba.conf)
+# Добавить: host    all    all    127.0.0.1/32    md5
+sudo systemctl restart postgresql
 ```
 
-**Примечание:** В Docker Compose имена сервисов (`redis`, `qdrant`, `postgres`) используются как хосты и автоматически передаются через переменные окружения.
+### 5.2 Установка Redis
 
-## 🐳 Шаг 5: Запуск с Docker Compose
+```bash
+# Ubuntu/Debian
+sudo apt-get install redis-server
 
-### 5.1 Базовый запуск (development)
+# Настройка пароля (редактировать /etc/redis/redis.conf)
+# requirepass indlab_redis_pass
+sudo systemctl restart redis-server
+```
+
+### 5.3 Установка Qdrant
+
+```bash
+# Использование Docker для Qdrant (рекомендуется)
+docker run -d --name qdrant -p 6333:6333 -p 6334:6334 -v $(pwd)/qdrant_storage:/qdrant/storage qdrant/qdrant:latest
+
+# Или установка через бинарный файл
+# См. https://qdrant.tech/documentation/guides/installation/
+```
+
+## 🐳 Шаг 6: Запуск приложения с Docker Compose
+
+### 6.1 Базовый запуск
 
 ```bash
 # Сборка образов
@@ -196,9 +234,26 @@ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-## 🔍 Шаг 6: Проверка работы
+## 🔍 Шаг 7: Проверка работы
 
-### 6.1 Проверка сервисов
+### 7.1 Проверка локальных сервисов
+
+```bash
+# Проверка PostgreSQL
+sudo systemctl status postgresql
+psql -h 127.0.0.1 -p 5432 -U indlab_user -d indlab_db -c "SELECT 1;"
+
+# Проверка Redis
+sudo systemctl status redis-server
+redis-cli -h 127.0.0.1 -p 6379 -a indlab_redis_pass ping
+
+# Проверка Qdrant
+curl http://127.0.0.1:6333/health
+# Или если используется Docker:
+docker ps | grep qdrant
+```
+
+### 7.2 Проверка приложения
 
 ```bash
 # Проверка статуса всех контейнеров
@@ -207,21 +262,18 @@ docker-compose ps
 # Проверка логов
 docker-compose logs web
 docker-compose logs worker
-docker-compose logs postgres
-docker-compose logs redis
-docker-compose logs qdrant
 
-# Проверка подключения к базе данных
-docker-compose exec postgres psql -U telegram_user -d telegram_parser_db -c "SELECT 1;"
+# Проверка подключения к локальной базе данных PostgreSQL
+docker-compose exec web python -c "import asyncpg; import asyncio; import os; asyncio.run(asyncpg.connect(os.environ['POSTGRES_DSN']))"
 
-# Проверка Redis
-docker-compose exec redis redis-cli ping
+# Проверка Redis (локальный сервер)
+docker-compose exec web python -c "import redis; import os; r = redis.Redis(host=os.environ['REDIS_HOST'], port=int(os.environ['REDIS_PORT']), password=os.environ.get('REDIS_PASSWORD')); print(r.ping())"
 
-# Проверка Qdrant
-curl http://localhost:6333/health
+# Проверка Qdrant (локальный сервер)
+curl http://127.0.0.1:6333/health
 ```
 
-### 6.2 Инициализация базы данных
+### 7.3 Инициализация базы данных
 
 ```bash
 # Выполнение миграций
@@ -239,14 +291,14 @@ docker-compose exec web python migrations/005_add_collection_name_to_embeddings.
 docker-compose exec web python migrations/006_replace_topics_with_universal.py
 ```
 
-### 6.3 Доступ к приложению
+### 7.4 Доступ к приложению
 
 - **HTTP:** http://your-server-ip:5000
 - **HTTPS (с nginx):** https://your-domain.com
 
-## 🔒 Шаг 7: Настройка безопасности (Production)
+## 🔒 Шаг 8: Настройка безопасности (Production)
 
-### 7.1 Firewall
+### 8.1 Firewall
 
 ```bash
 # Разрешение только необходимых портов
@@ -256,7 +308,7 @@ sudo ufw allow 443/tcp   # HTTPS
 sudo ufw enable
 ```
 
-### 7.2 SSL сертификаты (Let's Encrypt)
+### 8.2 SSL сертификаты (Let's Encrypt)
 
 ```bash
 # Установка certbot
@@ -284,9 +336,9 @@ server {
 }
 ```
 
-## 📊 Шаг 8: Мониторинг и обслуживание
+## 📊 Шаг 9: Мониторинг и обслуживание
 
-### 8.1 Просмотр логов
+### 9.1 Просмотр логов
 
 ```bash
 # Все логи
@@ -300,7 +352,7 @@ docker-compose logs -f worker
 docker-compose logs --tail=100 web
 ```
 
-### 8.2 Обновление приложения
+### 9.2 Обновление приложения
 
 ```bash
 # Остановка контейнеров
@@ -316,47 +368,65 @@ docker-compose build
 docker-compose up -d
 ```
 
-### 8.3 Резервное копирование
+### 9.3 Резервное копирование
+
+**Примечание:** Так как PostgreSQL, Redis и Qdrant находятся на удаленном сервере, резервное копирование должно выполняться на удаленном сервере или через подключение к удаленным сервисам.
 
 ```bash
-# Резервное копирование PostgreSQL
-docker-compose exec postgres pg_dump -U telegram_user telegram_parser_db > backup_$(date +%Y%m%d).sql
+# Резервное копирование PostgreSQL (с удаленного сервера)
+# Выполните на сервере 3.212.39.106 или через SSH:
+pg_dump -h 3.212.39.106 -p 5432 -U indlab_user -d indlab_db > backup_$(date +%Y%m%d).sql
 
-# Резервное копирование Qdrant
-docker-compose exec qdrant tar -czf /tmp/qdrant_backup.tar.gz /qdrant/storage
-docker-compose cp qdrant:/tmp/qdrant_backup.tar.gz ./qdrant_backup_$(date +%Y%m%d).tar.gz
+# Или через Docker контейнер (если есть доступ):
+docker-compose exec web python -c "import asyncpg, asyncio, os; asyncio.run(asyncpg.connect(os.environ['POSTGRES_DSN']).execute('SELECT 1'))"
+
+# Резервное копирование Qdrant (выполните на удаленном сервере 3.212.39.106)
+# Qdrant данные находятся на удаленном сервере, резервное копирование должно выполняться там
 
 # Резервное копирование сессии Telegram
 cp telegram_parser.session telegram_parser.session.backup
 ```
 
-### 8.4 Восстановление из резервной копии
+### 9.4 Восстановление из резервной копии
 
 ```bash
-# Восстановление PostgreSQL
-docker-compose exec -T postgres psql -U telegram_user telegram_parser_db < backup_20231202.sql
+# Восстановление PostgreSQL (на удаленном сервере)
+psql -h 3.212.39.106 -p 5432 -U indlab_user -d indlab_db < backup_20231202.sql
 
-# Восстановление Qdrant
-docker-compose cp qdrant_backup_20231202.tar.gz qdrant:/tmp/
-docker-compose exec qdrant tar -xzf /tmp/qdrant_backup_20231202.tar.gz -C /
+# Восстановление Qdrant (выполните на удаленном сервере 3.212.39.106)
 ```
 
-## 🛠️ Шаг 9: Устранение неполадок
+## 🛠️ Шаг 10: Устранение неполадок
 
-### 9.1 Проблемы с подключением
+### 10.1 Проблемы с подключением
 
 ```bash
-# Проверка сетевых подключений
-docker-compose exec web ping postgres
-docker-compose exec web ping redis
-docker-compose exec web ping qdrant
+# Проверка локальных сервисов на хосте
+sudo systemctl status postgresql
+sudo systemctl status redis-server
+docker ps | grep qdrant  # если Qdrant в Docker
 
-# Проверка переменных окружения
+# Проверка доступности портов
+nc -zv 127.0.0.1 5432  # PostgreSQL
+nc -zv 127.0.0.1 6379  # Redis
+nc -zv 127.0.0.1 6333  # Qdrant
+
+# Проверка переменных окружения в контейнере
 docker-compose exec web env | grep POSTGRES
 docker-compose exec web env | grep REDIS
+docker-compose exec web env | grep QDRANT
+
+# Проверка подключения к PostgreSQL из контейнера
+docker-compose exec web python -c "import asyncpg, asyncio, os; asyncio.run(asyncpg.connect(os.environ['POSTGRES_DSN']))"
+
+# Проверка подключения к Redis из контейнера
+docker-compose exec web python -c "import redis, os; r = redis.Redis(host=os.environ['REDIS_HOST'], port=int(os.environ['REDIS_PORT']), password=os.environ.get('REDIS_PASSWORD')); print(r.ping())"
+
+# Проверка подключения к Qdrant из контейнера
+docker-compose exec web curl http://127.0.0.1:6333/health
 ```
 
-### 9.2 Проблемы с моделями
+### 10.2 Проблемы с моделями
 
 Модели Hugging Face скачиваются автоматически при первом использовании. Они сохраняются в volume `models_cache`.
 
@@ -368,7 +438,7 @@ docker volume inspect telegram_parser_models_cache
 docker volume rm telegram_parser_models_cache
 ```
 
-### 9.3 Проблемы с памятью
+### 10.3 Проблемы с памятью
 
 Если не хватает памяти для моделей:
 
@@ -380,7 +450,7 @@ sudo mkswap /swapfile
 sudo swapon /swapfile
 ```
 
-### 9.4 Перезапуск сервисов
+### 10.4 Перезапуск сервисов
 
 ```bash
 # Перезапуск конкретного сервиса
@@ -391,9 +461,9 @@ docker-compose restart worker
 docker-compose restart
 ```
 
-## 📝 Шаг 10: Дополнительные настройки
+## 📝 Шаг 11: Дополнительные настройки
 
-### 10.1 Настройка автоматического перезапуска
+### 11.1 Настройка автоматического перезапуска
 
 Docker Compose уже настроен на автоматический перезапуск (`restart: unless-stopped`). Для дополнительной надежности можно использовать systemd:
 
@@ -426,7 +496,7 @@ sudo systemctl enable telegram-parser
 sudo systemctl start telegram-parser
 ```
 
-### 10.2 Настройка мониторинга
+### 11.2 Настройка мониторинга
 
 Рекомендуется использовать мониторинг для отслеживания состояния приложения:
 
@@ -438,14 +508,15 @@ sudo systemctl start telegram-parser
 
 - [ ] Docker и Docker Compose установлены
 - [ ] Проект склонирован на сервер
-- [ ] Файл `.env` создан и заполнен
+- [ ] Файл `.env` создан и заполнен с правильными адресами удаленных сервисов
 - [ ] Telegram сессия создана и скопирована на сервер
-- [ ] `config.ini` обновлен для Docker
-- [ ] Все сервисы запущены и работают
+- [ ] PostgreSQL, Redis и Qdrant установлены и запущены на том же сервере
+- [ ] Проверена доступность локальных сервисов (PostgreSQL, Redis, Qdrant на 127.0.0.1)
+- [ ] Все контейнеры запущены и работают
 - [ ] База данных инициализирована
 - [ ] Приложение доступно через браузер
 - [ ] SSL сертификаты настроены (для production)
-- [ ] Firewall настроен
+- [ ] Firewall настроен (разрешены порты для локальных сервисов)
 - [ ] Резервное копирование настроено
 - [ ] Мониторинг настроен (опционально)
 
