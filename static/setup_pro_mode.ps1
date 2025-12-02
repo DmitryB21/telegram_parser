@@ -37,7 +37,7 @@ if ($LASTEXITCODE -ne 0) {
 # Запускаем миграцию БД
 Write-Host "🗄️ Запуск миграции базы данных..." -ForegroundColor Yellow
 cd telegram_parser
-python ..\run_pro_migration.py
+python migrations\001_pro_mode_tables.py
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "❌ Ошибка миграции БД" -ForegroundColor Red

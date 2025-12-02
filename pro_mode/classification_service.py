@@ -5,6 +5,7 @@
 import asyncio
 import logging
 from typing import List, Dict, Any, Optional
+from datetime import datetime
 import asyncpg
 from config_utils import get_config
 from pro_mode.embedding_service import embedding_service
@@ -15,95 +16,143 @@ class ClassificationService:
     """Сервис для классификации сообщений по темам"""
     
     def __init__(self):
-        self.confidence_threshold = 0.5  # Порог для баланса качества и покрытия
+        self.confidence_threshold = 0.6  # Повышен для categorize_topic (рекомендуется 0.6-0.7)
         
         # Инициализируем провайдер эмбеддингов для классификации
-        # Пробуем использовать Yandex Cloud AI, если доступен
+        # Используется локальный провайдер (sentence-transformers)
         self.classification_provider = None
         self._init_embedding_provider()
+        
+        # Кеш эталонов тем
+        self._topic_references_cache: Dict[int, List[float]] = {}
+        self._topics_cache_timestamp: Optional[datetime] = None
+        self._cache_ttl = 3600  # 1 час
     
     def _init_embedding_provider(self):
         """Инициализация провайдера эмбеддингов для классификации"""
         try:
+            # Используем FRIDA провайдер эмбеддингов
+            from pro_mode.embedding_service import FRIDAEmbeddingProvider
+            from config_utils import get_config
             config = get_config()
-            
-            # Пробуем использовать Yandex Cloud AI для классификации
-            if 'yandex_cloud' in config:
-                api_key = config['yandex_cloud'].get('api_key', '').strip()
-                folder_id = config['yandex_cloud'].get('folder_id', '').strip()
-                
-                # Проверяем, что ключи не пустые и не содержат ENV: префикс
-                if api_key and api_key != 'ENV:YANDEX_CLOUD_API_KEY' and \
-                   folder_id and folder_id != 'ENV:YANDEX_CLOUD_FOLDER_ID':
-                    try:
-                        from pro_mode.yandex_embedding_provider import YandexCloudEmbeddingProvider
-                        # Получаем название модели из конфига
-                        model_name = config['yandex_cloud'].get('embedding_model', 'text-search-doc')
-                        self.classification_provider = YandexCloudEmbeddingProvider(
-                            api_key=api_key,
-                            folder_id=folder_id,
-                            model_name=model_name
-                        )
-                        logger.info(f"✅ Используется Yandex Cloud AI для классификации (модель: {model_name})")
-                        return
-                    except Exception as e:
-                        logger.warning(f"Не удалось инициализировать Yandex Cloud AI: {e}. Используется локальный провайдер.")
-                    import traceback
-                    logger.debug(f"Трассировка ошибки инициализации Yandex: {traceback.format_exc()}")
-            
-            # Fallback на локальный провайдер (НЕ embedding_service, чтобы избежать OpenAI)
-            from pro_mode.embedding_service import LocalEmbeddingProvider
-            self.classification_provider = LocalEmbeddingProvider()
-            logger.info("Используется локальный провайдер эмбеддингов для классификации")
+            frida_device = "cpu"
+            try:
+                if 'topic_modeling' in config:
+                    frida_device = config['topic_modeling'].get('frida_device', 'cpu')
+            except Exception:
+                pass
+            self.classification_provider = FRIDAEmbeddingProvider(device=frida_device)
+            logger.info(f"Используется FRIDA провайдер эмбеддингов для классификации (device={frida_device})")
             
         except Exception as e:
             logger.error(f"Ошибка инициализации провайдера эмбеддингов: {e}")
-            # Fallback на локальный (НЕ embedding_service, чтобы избежать OpenAI)
-            from pro_mode.embedding_service import LocalEmbeddingProvider
-            self.classification_provider = LocalEmbeddingProvider()
+            # Fallback на FRIDA
+            from pro_mode.embedding_service import FRIDAEmbeddingProvider
+            self.classification_provider = FRIDAEmbeddingProvider(device="cpu")
+    
+    async def _prepare_topic_references(self) -> Dict[int, List[float]]:
+        """Подготовить эталоны тем с использованием categorize_topic (с кешированием)"""
+        # Проверяем кеш
+        if (self._topics_cache_timestamp and 
+            (datetime.now() - self._topics_cache_timestamp).total_seconds() < self._cache_ttl):
+            logger.debug(f"Используются кешированные эталоны тем ({len(self._topic_references_cache)} тем)")
+            return self._topic_references_cache
+        
+        # Получаем темы из БД
+        topics = await self._get_all_topics()
+        
+        # Инициализируем провайдер
+        if not self.classification_provider:
+            from pro_mode.embedding_service import FRIDAEmbeddingProvider
+            self.classification_provider = FRIDAEmbeddingProvider(device="cpu")
+        
+        # Создаем эталоны с categorize_topic
+        logger.info(f"Подготовка эталонов тем с categorize_topic ({len(topics)} тем)...")
+        references = {}
+        
+        # Батчинг для эффективности
+        batch_size = 50
+        for i in range(0, len(topics), batch_size):
+            batch_topics = topics[i:i + batch_size]
+            topic_texts = []
+            topic_ids = []
+            
+            for topic in batch_topics:
+                topic_description = topic.get('description', '') or ''
+                topic_text = f"{topic['name']} {topic_description} {' '.join(topic.get('synonyms', []) or [])}"
+                topic_texts.append(topic_text)
+                topic_ids.append(topic['id'])
+            
+            # Кодируем батч тем с categorize_topic
+            try:
+                # Используем синхронную модель в асинхронном контексте
+                import concurrent.futures
+                embedder = self.classification_provider._get_embedder()
+                
+                def encode_sync():
+                    return embedder.encode(topic_texts, mode="categorize_topic")
+                
+                loop = asyncio.get_event_loop()
+                with concurrent.futures.ThreadPoolExecutor() as executor:
+                    embeddings = await loop.run_in_executor(executor, encode_sync)
+                
+                # Сохраняем эталоны
+                for idx, topic_id in enumerate(topic_ids):
+                    if idx < len(embeddings):
+                        references[topic_id] = embeddings[idx]
+                
+            except Exception as e:
+                logger.error(f"Ошибка создания эталона для батча тем: {e}")
+                continue
+        
+        # Обновляем кеш
+        self._topic_references_cache = references
+        self._topics_cache_timestamp = datetime.now()
+        logger.info(f"✅ Подготовлено {len(references)} эталонов тем (кешировано)")
+        
+        return references
     
     async def classify_message(self, message_id: int, text: str) -> List[Dict[str, Any]]:
-        """Классифицировать сообщение по темам"""
+        """Классифицировать сообщение по темам с использованием categorize_topic"""
         try:
-            # Получаем список всех тем
-            topics = await self._get_all_topics()
+            # Получаем эталоны тем (с кешированием)
+            topic_references = await self._prepare_topic_references()
             
-            # Используем специальный провайдер для классификации (Yandex или локальный)
-            # НЕ используем embedding_service.provider, чтобы избежать попыток подключения к OpenAI
+            if not topic_references:
+                logger.warning("Нет эталонов тем для классификации")
+                return []
+            
+            # Получаем эмбеддинг сообщения с categorize_topic
             if not self.classification_provider:
-                from pro_mode.embedding_service import LocalEmbeddingProvider
-                self.classification_provider = LocalEmbeddingProvider()
-            provider = self.classification_provider
+                from pro_mode.embedding_service import FRIDAEmbeddingProvider
+                self.classification_provider = FRIDAEmbeddingProvider(device="cpu")
             
-            # Получаем эмбеддинг сообщения
-            message_embedding = await provider.get_embedding(text)
+            message_embedding = await self.classification_provider.get_embedding_for_classification(text)
             
+            # Сравниваем с эталонами
             classifications = []
-            
-            for topic in topics:
-                # Получаем эмбеддинг темы (название + описание + синонимы)
-                topic_description = topic.get('description', '')
-                topic_text = f"{topic['name']} {topic_description} {' '.join(topic['synonyms'] or [])}"
-                topic_embedding = await provider.get_embedding(topic_text)
-                
-                # Вычисляем схожесть
+            for topic_id, topic_embedding in topic_references.items():
                 similarity = self._cosine_similarity(message_embedding, topic_embedding)
                 
                 if similarity >= self.confidence_threshold:
+                    # Получаем название темы из БД для отчета
+                    topic_name = await self._get_topic_name(topic_id)
                     classifications.append({
-                        'topic_id': topic['id'],
-                        'topic_name': topic['name'],
+                        'topic_id': topic_id,
+                        'topic_name': topic_name or f"Тема {topic_id}",
                         'score': similarity,
-                        'method': 'embedding_similarity'
+                        'method': 'categorize_topic'
                     })
             
-            # Если найдено несколько тем, выбираем только лучшую (top-1)
-            if len(classifications) > 1:
+            # Выбираем лучшую классификацию (top-1)
+            if classifications:
                 classifications.sort(key=lambda x: x['score'], reverse=True)
-                best_classification = classifications[0]
                 # Оставляем только лучшую, если разница значительна
-                if best_classification['score'] > 0.75:
-                    classifications = [best_classification]
+                if len(classifications) > 1 and classifications[0]['score'] > 0.75:
+                    classifications = [classifications[0]]
+                else:
+                    # Если разница незначительна, оставляем все выше порога
+                    classifications = classifications[:1]  # Все равно берем только лучшую
             
             # Сохраняем классификации в БД
             if classifications:
@@ -114,6 +163,23 @@ class ClassificationService:
         except Exception as e:
             logger.error(f"Ошибка классификации сообщения {message_id}: {e}")
             raise
+    
+    async def _get_topic_name(self, topic_id: int) -> Optional[str]:
+        """Получить название темы по ID"""
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            name = await conn.fetchval("SELECT name FROM topics WHERE id = $1", topic_id)
+            await conn.close()
+            return name
+        except Exception:
+            return None
+    
+    def invalidate_cache(self):
+        """Инвалидировать кеш эталонов тем (вызывать при изменении тем)"""
+        self._topic_references_cache.clear()
+        self._topics_cache_timestamp = None
+        logger.info("Кеш эталонов тем инвалидирован")
     
     async def _get_all_topics(self) -> List[Dict[str, Any]]:
         """Получить все темы из БД"""
@@ -290,6 +356,187 @@ class ClassificationService:
             if old_threshold is not None:
                 self.confidence_threshold = old_threshold
             
+            return {
+                'total_messages': total_messages,
+                'processed': processed,
+                'classified': classified,
+                'errors': errors,
+                'success_rate': (classified / processed * 100) if processed > 0 else 0
+            }
+            
+        except Exception as e:
+            logger.error(f"Ошибка классификации сообщений: {e}")
+            raise
+    
+    async def classify_all_messages_in_pipeline(self, message_ids: List[int] = None, 
+                                                limit: int = None) -> Dict[str, Any]:
+        """Классифицировать все сообщения в рамках пайплайна тематического моделирования"""
+        try:
+            logger.info("🚀 Запуск классификации сообщений в рамках пайплайна...")
+            
+            # Подготавливаем эталоны тем (с кешированием)
+            topic_references = await self._prepare_topic_references()
+            if not topic_references:
+                logger.warning("Нет эталонов тем для классификации")
+                return {
+                    'total_messages': 0,
+                    'processed': 0,
+                    'classified': 0,
+                    'errors': 0,
+                    'success_rate': 0
+                }
+            
+            # Получаем сообщения для классификации
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            if message_ids:
+                # Классифицируем конкретные сообщения
+                query = """
+                    SELECT id, text_content
+                    FROM messages
+                    WHERE id = ANY($1::bigint[])
+                      AND text_content IS NOT NULL 
+                      AND length(text_content) > 10
+                """
+                rows = await conn.fetch(query, message_ids)
+            else:
+                # Классифицируем последние сообщения
+                query = """
+                    SELECT id, text_content
+                    FROM messages
+                    WHERE text_content IS NOT NULL 
+                      AND length(text_content) > 10
+                    ORDER BY published_at DESC
+                """
+                if limit:
+                    query += f" LIMIT {limit}"
+                rows = await conn.fetch(query)
+            
+            await conn.close()
+            
+            total_messages = len(rows)
+            logger.info(f"📋 Найдено сообщений для классификации: {total_messages}")
+            
+            if total_messages == 0:
+                return {
+                    'total_messages': 0,
+                    'processed': 0,
+                    'classified': 0,
+                    'errors': 0,
+                    'success_rate': 0
+                }
+            
+            # Инициализируем провайдер
+            if not self.classification_provider:
+                from pro_mode.embedding_service import FRIDAEmbeddingProvider
+                self.classification_provider = FRIDAEmbeddingProvider(device="cpu")
+            
+            # Получаем названия тем заранее (для оптимизации)
+            logger.info("Загрузка названий тем...")
+            topic_names_cache = {}
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            try:
+                topic_ids_list = list(topic_references.keys())
+                if topic_ids_list:
+                    rows_topics = await conn.fetch(
+                        "SELECT id, name FROM topics WHERE id = ANY($1::int[])",
+                        topic_ids_list
+                    )
+                    for row in rows_topics:
+                        topic_names_cache[row['id']] = row['name']
+            finally:
+                await conn.close()
+            
+            # Заполняем недостающие названия
+            for topic_id in topic_references.keys():
+                if topic_id not in topic_names_cache:
+                    topic_names_cache[topic_id] = f"Тема {topic_id}"
+            
+            processed = 0
+            classified = 0
+            errors = 0
+            
+            # Батчинг для эффективности
+            batch_size = 50
+            for i in range(0, len(rows), batch_size):
+                batch = rows[i:i + batch_size]
+                batch_texts = [row['text_content'] for row in batch]
+                batch_ids = [row['id'] for row in batch]
+                
+                try:
+                    # Кодируем батч сообщений с categorize_topic
+                    import concurrent.futures
+                    embedder = self.classification_provider._get_embedder()
+                    
+                    def encode_sync():
+                        return embedder.encode(batch_texts, mode="categorize_topic")
+                    
+                    loop = asyncio.get_event_loop()
+                    with concurrent.futures.ThreadPoolExecutor() as executor:
+                        message_embeddings = await loop.run_in_executor(executor, encode_sync)
+                    
+                    # Сравниваем с эталонами тем
+                    for idx, (message_id, message_embedding) in enumerate(zip(batch_ids, message_embeddings)):
+                        try:
+                            classifications = []
+                            for topic_id, topic_embedding in topic_references.items():
+                                similarity = self._cosine_similarity(message_embedding, topic_embedding)
+                                
+                                if similarity >= self.confidence_threshold:
+                                    classifications.append({
+                                        'topic_id': topic_id,
+                                        'topic_name': topic_names_cache.get(topic_id, f"Тема {topic_id}"),
+                                        'score': similarity,
+                                        'method': 'categorize_topic'
+                                    })
+                            
+                            # Выбираем лучшую классификацию
+                            if classifications:
+                                classifications.sort(key=lambda x: x['score'], reverse=True)
+                                if len(classifications) > 1 and classifications[0]['score'] > 0.75:
+                                    classifications = [classifications[0]]
+                                else:
+                                    classifications = classifications[:1]
+                                
+                                # Сохраняем классификацию
+                                await self._save_classifications(message_id, classifications)
+                                classified += 1
+                            
+                            processed += 1
+                            
+                        except Exception as e:
+                            errors += 1
+                            logger.warning(f"⚠️ Ошибка классификации сообщения {message_id}: {e}")
+                            continue
+                    
+                    # Логируем прогресс
+                    if (i + batch_size) % 100 == 0 or (i + batch_size) >= len(rows):
+                        logger.info(f"📊 Прогресс классификации: {min(i + batch_size, len(rows))}/{len(rows)} "
+                                  f"({processed} обработано, {classified} классифицировано, {errors} ошибок)")
+                
+                except Exception as e:
+                    errors += len(batch)
+                    logger.error(f"❌ Ошибка обработки батча сообщений: {e}")
+                    continue
+            
+            success_rate = (classified / processed * 100) if processed > 0 else 0
+            logger.info(f"✅ Классификация завершена: {processed} обработано, {classified} классифицировано, "
+                       f"{errors} ошибок (успешность: {success_rate:.1f}%)")
+            
+            return {
+                'total_messages': total_messages,
+                'processed': processed,
+                'classified': classified,
+                'errors': errors,
+                'success_rate': success_rate
+            }
+            
+        except Exception as e:
+            logger.error(f"Ошибка классификации сообщений в пайплайне: {e}")
+            raise
+            
             result = {
                 'processed': processed,
                 'classified': classified,
@@ -339,7 +586,7 @@ class ClassificationService:
     
     async def _classify_message_with_topics(self, message_id: int, text: str, 
                                             topics: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Классифицировать сообщение по заданным темам"""
+        """Классифицировать сообщение по заданным темам (использует categorize_topic)"""
         try:
             # Фильтруем слишком короткие или неинформативные сообщения
             text_clean = text.strip()
@@ -352,141 +599,14 @@ class ClassificationService:
                 logger.debug(f"Пропущено сообщение {message_id}: служебное сообщение")
                 return []
             
-            # Используем специальный провайдер для классификации (Yandex или локальный)
-            # НЕ используем embedding_service.provider, чтобы избежать попыток подключения к OpenAI
-            if not self.classification_provider:
-                from pro_mode.embedding_service import LocalEmbeddingProvider
-                self.classification_provider = LocalEmbeddingProvider()
-            provider = self.classification_provider
-            
-            # Получаем эмбеддинг сообщения
-            logger.info(f"🔍 Получение эмбеддинга для сообщения {message_id} (текст: {text_clean[:100]}...)...")
-            try:
-                message_embedding = await provider.get_embedding(text_clean)
-                logger.info(f"✅ Эмбеддинг сообщения {message_id} получен (размерность: {len(message_embedding)})")
-            except Exception as e:
-                logger.error(f"❌ КРИТИЧЕСКАЯ ОШИБКА: не удалось получить эмбеддинг для сообщения {message_id}: {e}")
-                import traceback
-                logger.error(f"Трассировка: {traceback.format_exc()}")
-                raise
-            
-            classifications = []
-            
-            logger.info(f"🔍 Сравнение сообщения {message_id} с {len(topics)} темами...")
-            
-            for topic_idx, topic in enumerate(topics, 1):
-                try:
-                    logger.info(f"🔄 Обработка темы {topic_idx}/{len(topics)}: {topic['name']}...")
-                    # Улучшенное формирование текста темы для лучшей релевантности
-                    topic_description = topic.get('description', '')
-                    topic_synonyms = ' '.join(topic['synonyms'] or [])
-                    
-                    if topic_idx == 1 or topic_idx % 5 == 0 or topic_idx == len(topics):
-                        logger.info(f"🔍 Проверка темы {topic_idx}/{len(topics)}: {topic['name']}")
-                    
-                    # Удаляем эмодзи из названия для более чистого текста
-                    topic_name = topic['name']
-                    # Заменяем эмодзи на слова для лучшего понимания модели (все эмодзи из новых тем)
-                    emoji_clean = (topic_name
-                        .replace('📝', 'Блоги ')
-                        .replace('📰', 'Новости ')
-                        .replace('🎭', 'Юмор и развлечения ')
-                        .replace('💻', 'Технологии ')
-                        .replace('💰', 'Экономика ')
-                        .replace('🏢', 'Бизнес ')
-                        .replace('₿', 'Криптовалюты ')
-                        .replace('✈️', 'Путешествия ')
-                        .replace('📢', 'Маркетинг ')
-                        .replace('🧠', 'Психология ')
-                        .replace('🎨', 'Дизайн ')
-                        .replace('🏛️', 'Политика ')
-                        .replace('🖼️', 'Искусство ')
-                        .replace('⚖️', 'Право ')
-                        .replace('🎓', 'Образование ')
-                        .replace('📚', 'Книги ')
-                        .replace('🏋️', 'Здоровье ')
-                        .replace('🍽️', 'Еда ')
-                        .replace('🎮', 'Игры ')
-                        .replace('📱', 'Telegram ')
-                        .replace('🌿', 'Природа ')
-                        .replace('🏡', 'Интерьер ')
-                        .replace('⛪', 'Религия ')
-                        .replace('🎬', 'Видео ')
-                        .replace('🧳', 'Карьера ')
-                        .strip())
-                    
-                    # Формируем структурированный текст темы
-                    topic_parts = []
-                    if emoji_clean:
-                        topic_parts.append(f"Тема: {emoji_clean}")
-                    if topic_description:
-                        topic_parts.append(f"Описание: {topic_description}")
-                    if topic_synonyms:
-                        topic_parts.append(f"Синонимы: {topic_synonyms}")
-                    
-                    topic_text = ". ".join(topic_parts) if topic_parts else topic_name
-                    
-                    if topic_idx == 1 or topic_idx % 5 == 0 or topic_idx == len(topics):
-                        logger.info(f"📤 Получение эмбеддинга для темы {topic_idx}: {topic['name']}...")
-                    
-                    topic_embedding = await provider.get_embedding(topic_text)
-                    
-                    if topic_idx == 1 or topic_idx % 5 == 0 or topic_idx == len(topics):
-                        logger.info(f"✅ Эмбеддинг темы {topic_idx} получен (размерность: {len(topic_embedding)})")
-                    
-                    # Вычисляем схожесть
-                    similarity = self._cosine_similarity(message_embedding, topic_embedding)
-                    
-                    if topic_idx == 1 or topic_idx % 5 == 0 or topic_idx == len(topics):
-                        logger.info(f"📊 Схожесть с темой '{topic['name']}': {similarity:.3f} (порог: {self.confidence_threshold})")
-                    
-                    # Логируем завершение обработки темы
-                    logger.info(f"✅ Тема {topic_idx} обработана успешно")
-                    
-                    # Дополнительная проверка для низких scores
-                    # Если порог <= 0.55, требуем минимум +0.05 для уверенности
-                    min_acceptable_score = self.confidence_threshold
-                    if self.confidence_threshold <= 0.55:
-                        min_acceptable_score = self.confidence_threshold + 0.05
-                    
-                    if similarity >= min_acceptable_score:
-                        classifications.append({
-                            'topic_id': topic['id'],
-                            'topic_name': topic['name'],
-                            'score': similarity,
-                            'method': 'embedding_similarity'
-                        })
-                        logger.info(f"✅ Тема {topic_idx} '{topic['name']}' подошла (score={similarity:.3f} >= {min_acceptable_score:.3f})")
-                    else:
-                        logger.debug(f"❌ Тема {topic_idx} '{topic['name']}' не подошла (score={similarity:.3f} < {min_acceptable_score:.3f})")
-                except Exception as e:
-                    logger.error(f"❌ КРИТИЧЕСКАЯ ОШИБКА при обработке темы {topic_idx} '{topic['name']}': {e}")
-                    import traceback
-                    logger.error(f"Трассировка: {traceback.format_exc()}")
-                    continue  # Пропускаем эту тему и продолжаем
-            
-            # Упрощенная логика Top-1: всегда выбираем только лучшую тему (без дополнительных проверок)
-            # Это увеличивает покрытие классификации и убирает излишнюю строгость
-            if len(classifications) > 1:
-                classifications.sort(key=lambda x: x['score'], reverse=True)
-                best_classification = classifications[0]
-                
-                # Всегда выбираем только лучшую тему
-                logger.debug(f"Выбрана лучшая классификация для сообщения {message_id}: {best_classification['topic_name']} (score={best_classification['score']:.3f})")
-                classifications = [best_classification]
-            
-            # Сохраняем классификации в БД
-            if classifications:
-                logger.debug(f"Сохранение {len(classifications)} классификаций для сообщения {message_id}")
-                await self._save_classifications(message_id, classifications)
-            else:
-                logger.debug(f"Нет классификаций для сохранения (сообщение {message_id}, порог {self.confidence_threshold})")
-            
-            return classifications
+            # Используем categorize_topic для классификации
+            return await self.classify_message(message_id, text_clean)
             
         except Exception as e:
             logger.error(f"Ошибка классификации сообщения {message_id}: {e}")
-            raise
+            import traceback
+            logger.error(f"Трассировка: {traceback.format_exc()}")
+            return []
 
 class OnboardingService:
     """Сервис для онбординга пользователей"""

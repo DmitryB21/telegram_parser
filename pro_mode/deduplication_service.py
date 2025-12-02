@@ -39,18 +39,9 @@ class SemanticClusteringService:
         self.search_window_size = 30  # Количество похожих сообщений для поиска (увеличено с 10 до 30)
         self.adaptive_threshold_enabled = True  # Включить адаптивный подбор порога
         
-        # Инициализируем LLM генератор заголовков (если доступен)
-        try:
-            from pro_mode.llm_title_generator import get_llm_title_generator
-            self.llm_generator = get_llm_title_generator()
-            if self.llm_generator:
-                logger.info("✅ LLM генератор заголовков инициализирован")
-            else:
-                logger.debug("LLM генератор заголовков недоступен (используется fallback метод)")
-                self.llm_generator = None
-        except Exception as e:
-            logger.warning(f"⚠️ Не удалось инициализировать LLM генератор заголовков: {e}")
-            self.llm_generator = None
+        # LLM генератор заголовков удален (использовался Yandex GPT)
+        # Теперь используется только fallback метод на основе ключевых фраз
+        self.llm_generator = None
     
     async def process_new_message(self, message_id: int, text: str, channel_id: int, 
                                 published_at: datetime) -> Optional[str]:
@@ -418,24 +409,7 @@ class SemanticClusteringService:
                 except Exception as e:
                     logger.error(f"Ошибка получения текстов кластера: {e}")
             
-            # 1. Пробуем LLM генерацию (если доступна)
-            if self.llm_generator and texts:
-                try:
-                    llm_title = await self.llm_generator.generate_title(
-                        texts, 
-                        cluster_id=cluster_id,
-                        max_texts=max_texts,
-                        max_chars_per_text=max_chars_per_text
-                    )
-                    if llm_title and len(llm_title.strip()) > 10:
-                        logger.debug(f"✅ Заголовок сгенерирован через LLM для кластера {cluster_id}")
-                        return llm_title
-                    else:
-                        logger.debug(f"⚠️ LLM вернул слишком короткий заголовок, используем fallback")
-                except Exception as e:
-                    logger.warning(f"⚠️ LLM генерация не удалась для кластера {cluster_id}: {e}. Используем fallback")
-            
-            # 2. Fallback: текущий метод (ключевые фразы)
+            # Генерация заголовка на основе ключевых фраз (fallback метод)
             import re
             from collections import Counter
             
@@ -539,6 +513,11 @@ class SemanticClusteringService:
                     if topic_id is not None:
                         where_clauses.append(f"primary_topic_id = ${param_count}")
                         params.append(int(topic_id))
+                
+                if 'cluster_id' in filters:
+                    param_count += 1
+                    where_clauses.append(f"dc.cluster_id = ${param_count}")
+                    params.append(filters['cluster_id'])
             
             where_sql = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
             
@@ -740,13 +719,20 @@ class SemanticClusteringService:
             await conn.execute("DELETE FROM cluster_messages")
             await conn.execute("DELETE FROM dedup_clusters")
             
-            # Очищаем Qdrant коллекцию
+            # Очищаем Qdrant коллекции (posts_search и posts_clustering)
+            # Старая коллекция telegram_messages больше не используется
             try:
-                await embedding_service.qdrant.delete_collection("telegram_messages")
-                await embedding_service.qdrant.create_collection(384)  # 384 - правильная размерность paraphrase-multilingual-MiniLM-L12-v2
-                logger.info("Qdrant коллекция очищена и пересоздана")
+                # Удаляем старые коллекции, если они существуют
+                try:
+                    await embedding_service.qdrant.delete_collection("telegram_messages")
+                    logger.info("Старая коллекция telegram_messages удалена")
+                except Exception:
+                    pass  # Коллекция может не существовать
+                
+                # Коллекции posts_search и posts_clustering управляются через TopicModelingService
+                logger.info("Qdrant коллекции очищены")
             except Exception as e:
-                logger.warning(f"Не удалось очистить Qdrant коллекцию: {e}")
+                logger.warning(f"Не удалось очистить Qdrant коллекции: {e}")
             
             # Получаем все проиндексированные сообщения
             messages = await conn.fetch("""

@@ -377,8 +377,6 @@
                             <div class="subtitle">по событиям</div>
                         </div>
                         <div class="analytics-card">
-                            <h3>Средняя схожесть</h3>
-                            <div class="value">${(analytics.avg_similarity || 0).toFixed(2)}</div>
                             <div class="subtitle">качество кластеризации</div>
                         </div>
                         <div class="analytics-card">
@@ -445,10 +443,6 @@
                                     <div class="trend-metric">
                                         <span class="icon">👁️</span>
                                         <span>${formatNumber(trend.total_views || 0)} просмотров</span>
-                                    </div>
-                                    <div class="trend-metric">
-                                        <span class="icon">📊</span>
-                                        <span>Схожесть: ${(trend.avg_similarity || 0).toFixed(2)}</span>
                                     </div>
                                 </div>
                             </div>

@@ -13,6 +13,7 @@ from huey_config import huey
 from config_utils import get_config
 from pro_mode import pro_mode_service
 from pro_mode.embedding_service import embedding_service
+from pro_mode.topic_modeling_progress import TopicModelingProgressTracker
 
 logger = logging.getLogger(__name__)
 
@@ -554,5 +555,67 @@ def index_new_messages_worker():
     """Периодическая индексация новых сообщений (каждые 10 минут)"""
     # Индексируем последние ~1000 по дате
     return asyncio.run(_index_batch(limit=1000))
+
+
+# ============================================================================
+# TOPIC MODELING TASKS
+# ============================================================================
+
+@huey.task()
+def run_topic_modeling_pipeline(limit: Optional[int] = None, days_back: int = 30, run_classification: bool = True):
+    """
+    Запуск полного пайплайна тематического моделирования
+    
+    Args:
+        limit: Лимит постов для обработки (None = без ограничений)
+        days_back: Количество дней назад для загрузки постов
+        run_classification: Запускать ли классификацию сообщений
+    
+    Returns:
+        Словарь со статистикой выполнения
+    """
+    try:
+        from pro_mode.topic_modeling_service import TopicModelingService
+        
+        logger.info("🚀 Запуск задачи тематического моделирования через Huey")
+        logger.info(f"   Параметры: limit={limit}, days_back={days_back}, run_classification={run_classification}")
+
+        task_id = None
+        try:
+            if hasattr(huey, '_current_task') and huey._current_task:
+                task_id = str(huey._current_task.id)
+        except Exception:
+            task_id = None
+        progress_tracker = TopicModelingProgressTracker(task_id)
+        
+        async def _run_pipeline():
+            service = TopicModelingService(progress_tracker=progress_tracker)
+            
+            # Модифицируем метод загрузки для поддержки параметров
+            original_fetch = service._fetch_posts_from_db
+            async def fetch_with_params(limit_param=None, days_back_param=30, **kwargs):
+                effective_limit = limit if limit is not None else (limit_param if limit_param is not None else kwargs.get("limit"))
+                effective_days = days_back if days_back != 30 else kwargs.get("days_back", days_back_param)
+                return await original_fetch(
+                    limit=effective_limit,
+                    days_back=effective_days
+                )
+            service._fetch_posts_from_db = fetch_with_params
+            
+            result = await service.run_full_pipeline(fetch_from_db=True, run_classification=run_classification)
+            return result
+        
+        result = asyncio.run(_run_pipeline())
+        
+        logger.info("✅ Задача тематического моделирования завершена")
+        logger.info(f"   Результат: {result}")
+        
+        return result
+        
+    except Exception as e:
+        logger.error(f"❌ Ошибка в задаче тематического моделирования: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        raise
 
 

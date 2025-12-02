@@ -35,11 +35,33 @@
     margin-top: 5px;
 }
 
+.nav-container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    position: relative;
+}
+
 .nav-links {
     display: flex;
     justify-content: center;
     gap: 20px;
     flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
+}
+
+.nav-link.logout-link {
+    color: #ff6b6b !important;
+    margin: 0;
+    white-space: nowrap;
+    order: -1; /* Перемещаем в начало flex-контейнера */
+}
+
+.nav-link.logout-link:hover {
+    background: rgba(255, 107, 107, 0.1);
+    color: #ff6b6b !important;
 }
 
 .nav-link {

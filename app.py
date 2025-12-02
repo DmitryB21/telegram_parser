@@ -25,11 +25,28 @@ from parser_app.channel_searcher import ChannelSearcher
 # Импорт Pro-режима
 from pro_mode.api import pro_bp
 
+# Импорт аутентификации
+from auth.routes import auth_bp
+
 
 app = Flask(__name__)
+# Устанавливаем секретный ключ для сессий (используем тот же, что и для JWT)
+import os
+from dotenv import load_dotenv
+load_dotenv()
+app.secret_key = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 
 # Регистрация Blueprint для Pro-режима
 app.register_blueprint(pro_bp)
+
+# Регистрация Blueprint для аутентификации
+app.register_blueprint(auth_bp)
+
+# Роут для страницы логина
+@app.route('/login')
+def login_page():
+    """Страница входа в систему"""
+    return render_template('auth/login.html')
 
 config = get_config()
 REDIS_HOST = config['redis']['host']
@@ -44,12 +61,19 @@ if not os.path.isabs(CHANNELS_SOURCES_DIR):
     CHANNELS_SOURCES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), CHANNELS_SOURCES_DIR)
 
 # --- Redis подключение ---
-redis_conn = Redis(
-    host=REDIS_HOST, 
-    port=REDIS_PORT, 
-    db=REDIS_DB,
-    decode_responses=True
-)
+redis_kwargs = {
+    'host': REDIS_HOST,
+    'port': REDIS_PORT,
+    'db': REDIS_DB,
+    'decode_responses': True
+}
+
+# Добавляем пароль, если он указан
+REDIS_PASSWORD = os.environ.get('REDIS_PASSWORD', None)
+if REDIS_PASSWORD:
+    redis_kwargs['password'] = REDIS_PASSWORD
+
+redis_conn = Redis(**redis_kwargs)
 
 # Глобальные переменные для хранения клиент-менеджера и поисковика
 client_manager = None
@@ -374,6 +398,92 @@ def get_task_status_api(task_id):
     
     return jsonify(formatted_status)
 
+@app.route('/api/stats', methods=['GET'])
+@async_action
+async def get_stats():
+    """Получение общей статистики парсера"""
+    try:
+        import asyncpg
+        config = get_config()
+        conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+        
+        try:
+            # Получаем общее количество сообщений
+            total_messages = await conn.fetchval("SELECT COUNT(*) FROM messages")
+            
+            # Получаем общее количество каналов
+            total_channels = await conn.fetchval("SELECT COUNT(*) FROM channels")
+            
+            # Получаем дату последнего обновления (самое новое сообщение)
+            last_update = await conn.fetchval("""
+                SELECT MAX(published_at) FROM messages
+            """)
+            
+            # Форматируем дату последнего обновления
+            if last_update:
+                if isinstance(last_update, str):
+                    last_update_str = last_update
+                else:
+                    last_update_str = last_update.strftime('%Y-%m-%d %H:%M:%S')
+            else:
+                last_update_str = '-'
+            
+            return jsonify({
+                'total_messages': total_messages or 0,
+                'total_channels': total_channels or 0,
+                'last_update': last_update_str
+            })
+        finally:
+            await conn.close()
+    except Exception as e:
+        print(f"Ошибка получения статистики: {e}")
+        return jsonify({
+            'total_messages': 0,
+            'total_channels': 0,
+            'last_update': '-',
+            'error': str(e)
+        }), 500
+
+@app.route('/api/channels', methods=['GET'])
+@async_action
+async def get_channels():
+    """Получение списка всех каналов с количеством сообщений"""
+    try:
+        import asyncpg
+        config = get_config()
+        conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+        
+        try:
+            # Получаем список каналов с количеством сообщений
+            rows = await conn.fetch("""
+                SELECT 
+                    c.id,
+                    c.name,
+                    c.username,
+                    COUNT(m.id) as message_count
+                FROM channels c
+                LEFT JOIN messages m ON c.id = m.channel_id
+                GROUP BY c.id, c.name, c.username
+                ORDER BY c.name
+            """)
+            
+            channels = [
+                {
+                    'id': row['id'],
+                    'name': row['name'],
+                    'username': row['username'],
+                    'message_count': row['message_count'] or 0
+                }
+                for row in rows
+            ]
+            
+            return jsonify(channels)
+        finally:
+            await conn.close()
+    except Exception as e:
+        print(f"Ошибка получения каналов: {e}")
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/v1/tasks/list', methods=['GET'])
 def list_tasks():
     """Получение списка всех задач из Redis"""
@@ -421,6 +531,38 @@ def list_tasks():
     tasks_list.sort(key=lambda x: x.get('start_time', ''), reverse=True)
     
     return jsonify({'tasks': tasks_list})
+
+@app.route('/api/v1/tasks/clear-completed', methods=['POST'])
+def clear_completed_tasks():
+    """Очистка всех завершенных задач из Redis"""
+    try:
+        # Получаем все ключи задач из Redis
+        task_keys = redis_conn.keys("task_status:*")
+        
+        cleared_count = 0
+        for key in task_keys:
+            task_id = key.split(":", 1)[1]
+            status_data_raw = redis_conn.hgetall(key)
+            
+            if not status_data_raw:
+                continue
+            
+            # Проверяем статус задачи
+            status = status_data_raw.get('status', 'unknown')
+            
+            # Удаляем задачи со статусом 'completed', 'failed', 'cancelled'
+            if status in ['completed', 'failed', 'cancelled', 'error']:
+                redis_conn.delete(key)
+                cleared_count += 1
+        
+        return jsonify({
+            'message': f'Очищено завершенных задач: {cleared_count}',
+            'cleared_count': cleared_count
+        }), 200
+        
+    except Exception as e:
+        print(f"Ошибка очистки задач: {e}")
+        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/v1/logs/progress', methods=['GET'])
 def get_progress_logs():
@@ -727,7 +869,8 @@ async def verify_password():
         return jsonify({'error': str(e)}), 500
 
 @app.route('/api/session/status', methods=['GET'])
-def get_session_status():
+@async_action
+async def get_session_status():
     """Проверка статуса сессии Telegram"""
     try:
         import os
@@ -736,51 +879,57 @@ def get_session_status():
         session_file = "telegram_parser.session"
         session_exists = os.path.exists(session_file)
         
-        if session_exists:
-            # Пытаемся получить информацию о пользователе
-            try:
-                config = get_config()
-                API_ID = int(config['telegram']['api_id'])
-                API_HASH = config['telegram']['api_hash']
-                
-                from pyrogram import Client
-                client = Client("telegram_parser", api_id=API_ID, api_hash=API_HASH)
-                
-                # Синхронная проверка
-                import asyncio
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                
-                try:
-                    client.start()
-                    me = client.get_me()
-                    client.stop()
-                    
-                    return jsonify({
-                        'exists': True,
-                        'user': {
-                            'first_name': me.first_name,
-                            'username': me.username,
-                            'phone_number': me.phone_number
-                        }
-                    }), 200
-                finally:
-                    loop.close()
-                    
-            except Exception as e:
-                # Сессия существует, но не работает
-                return jsonify({
-                    'exists': False,
-                    'error': 'Сессия недействительна'
-                }), 200
-        else:
+        if not session_exists:
             return jsonify({
                 'exists': False,
                 'error': 'Сессия не найдена'
             }), 200
+        
+        # Пытаемся получить информацию о пользователе
+        try:
+            config = get_config()
+            API_ID = int(config['telegram']['api_id'])
+            API_HASH = config['telegram']['api_hash']
+            
+            from pyrogram import Client
+            client = Client("telegram_parser", api_id=API_ID, api_hash=API_HASH)
+            
+            try:
+                # Асинхронный запуск клиента
+                await client.start()
+                me = await client.get_me()
+                await client.stop()
+                
+                return jsonify({
+                    'exists': True,
+                    'user': {
+                        'first_name': me.first_name,
+                        'username': me.username,
+                        'phone_number': me.phone_number
+                    }
+                }), 200
+            except Exception as client_error:
+                # Если клиент не запустился, пытаемся остановить его
+                try:
+                    await client.stop()
+                except:
+                    pass
+                raise client_error
+                    
+        except Exception as e:
+            # Сессия существует, но не работает
+            print(f"Ошибка проверки сессии: {e}")
+            return jsonify({
+                'exists': False,
+                'error': f'Сессия недействительна: {str(e)}'
+            }), 200
             
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        print(f"Критическая ошибка проверки статуса сессии: {e}")
+        return jsonify({
+            'exists': False,
+            'error': str(e)
+        }), 500
 
 if __name__ == '__main__':
     print(f"Текущая директория: {os.getcwd()}")
@@ -792,6 +941,25 @@ if __name__ == '__main__':
         print(f"Создана директория: {CHANNELS_SOURCES_DIR}")
     else:
         print(f"Директория существует: {CHANNELS_SOURCES_DIR}")
+    
+    # Инициализация дефолтного администратора
+    try:
+        from auth.init_admin import init_default_admin
+        print("Инициализация дефолтного администратора...")
+        
+        async def init_with_timeout():
+            """Инициализация с таймаутом"""
+            try:
+                await asyncio.wait_for(init_default_admin(), timeout=10.0)
+                print("✅ Инициализация администратора завершена")
+            except asyncio.TimeoutError:
+                print("⚠️ Предупреждение: Таймаут при инициализации администратора (возможно, проблема с подключением к БД)")
+            except Exception as e:
+                print(f"⚠️ Предупреждение: Не удалось инициализировать администратора: {e}")
+        
+        asyncio.run(init_with_timeout())
+    except Exception as e:
+        print(f"⚠️ Предупреждение: Не удалось инициализировать администратора: {e}")
     
     # === API для проверки здоровья системы ===
     @app.route('/api/health/qdrant', methods=['GET'])

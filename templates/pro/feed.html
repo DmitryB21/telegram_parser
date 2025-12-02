@@ -152,6 +152,74 @@
             if (checkbox && checkbox.checked) {
                 toggleTopicViewMode();
             }
+            
+            // Проверяем, есть ли cluster_id в URL
+            const urlParams = new URLSearchParams(window.location.search);
+            const clusterId = urlParams.get('cluster_id');
+            if (clusterId) {
+                // Показываем сообщения конкретного кластера
+                loadClusterMessages(clusterId);
+            }
+        }
+        
+        async function loadClusterMessages(clusterId) {
+            try {
+                const container = document.getElementById('events-container');
+                container.innerHTML = '<div class="loading">Загрузка сообщений события...</div>';
+                
+                // Получаем детали события (включая сообщения)
+                const eventRes = await fetch(`/pro/api/events/${clusterId}`);
+                const eventData = await eventRes.json();
+                
+                if (!eventData.event) {
+                    container.innerHTML = '<div class="error">Событие не найдено</div>';
+                    return;
+                }
+                
+                const event = eventData.event;
+                
+                container.innerHTML = '';
+                
+                // Показываем заголовок события
+                const eventHeader = document.createElement('div');
+                eventHeader.className = 'event-card';
+                eventHeader.style.marginBottom = '20px';
+                eventHeader.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+                eventHeader.style.color = 'white';
+                eventHeader.innerHTML = `
+                    <div class="event-title" style="color: white; font-size: 24px; margin-bottom: 12px;">
+                        ${event.title || 'Событие без названия'}
+                    </div>
+                    <div class="event-meta" style="color: rgba(255,255,255,0.9); margin-bottom: 8px;">
+                        ${event.messages?.length || 0} сообщений
+                    </div>
+                    ${event.summary ? `<div class="event-summary" style="color: rgba(255,255,255,0.95);">${event.summary}</div>` : ''}
+                `;
+                container.appendChild(eventHeader);
+                
+                // Показываем сообщения
+                if (event.messages && event.messages.length > 0) {
+                    event.messages.forEach((msg, index) => {
+                        const messageCard = document.createElement('div');
+                        messageCard.className = 'event-card';
+                        
+                        const date = msg.date ? new Date(msg.date).toLocaleString('ru-RU') : 
+                                    (msg.published_at ? new Date(msg.published_at).toLocaleString('ru-RU') : 'Дата неизвестна');
+                        
+                        messageCard.innerHTML = `
+                            <div class="event-title">📨 Сообщение ${index + 1}${msg.is_primary ? ' (основное)' : ''}</div>
+                            <div class="event-meta">${date} • Канал: ${msg.channel_name || 'Неизвестен'}</div>
+                            <div class="event-summary">${msg.text || ''}</div>
+                        `;
+                        container.appendChild(messageCard);
+                    });
+                } else {
+                    container.innerHTML += '<div class="error">Событие не содержит сообщений</div>';
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки сообщений кластера:', error);
+                document.getElementById('events-container').innerHTML = '<div class="error">Ошибка загрузки сообщений события</div>';
+            }
         }
         
         function toggleTopicViewMode() {
@@ -270,7 +338,16 @@
         // Инициализация
         document.addEventListener('DOMContentLoaded', function() {
             loadTopics().then(() => {
-                loadFeed();
+                // Проверяем, есть ли cluster_id в URL
+                const urlParams = new URLSearchParams(window.location.search);
+                const clusterId = urlParams.get('cluster_id');
+                if (clusterId) {
+                    // Показываем сообщения конкретного кластера
+                    loadClusterMessages(clusterId);
+                } else {
+                    // Показываем обычную ленту
+                    loadFeed();
+                }
                 initTopicViewMode();
             });
         });

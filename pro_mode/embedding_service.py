@@ -28,42 +28,29 @@ class EmbeddingProvider:
         """Получить размерность эмбеддинга"""
         raise NotImplementedError
 
-class LocalEmbeddingProvider(EmbeddingProvider):
-    """Локальный провайдер эмбеддингов на основе sentence-transformers"""
+class FRIDAEmbeddingProvider(EmbeddingProvider):
+    """Провайдер эмбеддингов на основе FRIDA (ai-forever/FRIDA)"""
     
-    def __init__(self, model_name: str = 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'):
+    def __init__(self, model_name: str = "ai-forever/FRIDA", device: str = "cpu"):
         super().__init__(model_name)
-        self.dimension = 384  # Правильная размерность для paraphrase-multilingual-MiniLM-L12-v2
-        self._model = None
-        self._model_lock = None
+        self.device = device
+        self._frida_embedder = None
+        self.dimension = 1536  # FRIDA размерность
     
-    def _get_model(self):
-        """Ленивая загрузка модели"""
-        if self._model is None:
-            import threading
-            
-            try:
-                from sentence_transformers import SentenceTransformer
-                
-                logger.info(f"Загружаем модель {self.model_name}...")
-                self._model = SentenceTransformer(self.model_name)
-                self._model_lock = threading.Lock()
-                logger.info(f"Модель {self.model_name} загружена успешно")
-            except Exception as e:
-                logger.error(f"Ошибка загрузки модели {self.model_name}: {e}")
-                # Fallback на заглушку
-                self._model = "fallback"
-                self._model_lock = threading.Lock()
-        
-        return self._model
+    def _get_embedder(self):
+        """Ленивая загрузка FRIDA embedder"""
+        if self._frida_embedder is None:
+            # Импортируем FRIDAEmbedder из topic_modeling_service
+            from pro_mode.topic_modeling_service import FRIDAEmbedder
+            self._frida_embedder = FRIDAEmbedder(
+                model_name=self.model_name,
+                device=self.device
+            )
+        return self._frida_embedder
     
     async def get_embedding(self, text: str) -> List[float]:
-        """Получить эмбеддинг для текста через sentence-transformers"""
-        model = self._get_model()
-        
-        if model == "fallback":
-            # Fallback на простую заглушку
-            return await self._fallback_embedding(text)
+        """Получить эмбеддинг для текста через FRIDA с режимом search_query"""
+        embedder = self._get_embedder()
         
         try:
             # Используем синхронную модель в асинхронном контексте
@@ -71,8 +58,9 @@ class LocalEmbeddingProvider(EmbeddingProvider):
             import concurrent.futures
             
             def encode_sync():
-                with self._model_lock:
-                    return model.encode([text])[0].tolist()
+                # Используем режим search_query для поисковых запросов
+                embeddings = embedder.encode([text], mode="search_query")
+                return embeddings[0] if embeddings else []
             
             # Выполняем в отдельном потоке
             loop = asyncio.get_event_loop()
@@ -82,21 +70,33 @@ class LocalEmbeddingProvider(EmbeddingProvider):
             return embedding
             
         except Exception as e:
-            logger.error(f"Ошибка получения эмбеддинга: {e}")
-            return await self._fallback_embedding(text)
+            logger.error(f"Ошибка получения эмбеддинга через FRIDA: {e}")
+            raise
     
-    async def _fallback_embedding(self, text: str) -> List[float]:
-        """Fallback заглушка для случаев ошибок"""
-        import hashlib
-        import random
+    async def get_embedding_for_classification(self, text: str) -> List[float]:
+        """Получить эмбеддинг для классификации через FRIDA с режимом categorize_topic"""
+        embedder = self._get_embedder()
         
-        # Простая заглушка
-        text_hash = int(hashlib.md5(text.encode()).hexdigest()[:8], 16)
-        random.seed(text_hash)
-        
-        vector = [random.random() for _ in range(self.dimension)]
-        norm = sum(x*x for x in vector) ** 0.5
-        return [x/norm for x in vector]
+        try:
+            # Используем синхронную модель в асинхронном контексте
+            import asyncio
+            import concurrent.futures
+            
+            def encode_sync():
+                # Используем режим categorize_topic для классификации тем
+                embeddings = embedder.encode([text], mode="categorize_topic")
+                return embeddings[0] if embeddings else []
+            
+            # Выполняем в отдельном потоке
+            loop = asyncio.get_event_loop()
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                embedding = await loop.run_in_executor(executor, encode_sync)
+            
+            return embedding
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения эмбеддинга для классификации через FRIDA: {e}")
+            raise
     
     def get_dimension(self) -> int:
         """Получить размерность эмбеддингов"""
@@ -146,7 +146,9 @@ class QdrantManager:
             port=port,
             timeout=30.0  # Увеличиваем таймаут до 30 секунд
         )
-        self.collection_name = "telegram_messages"
+        # Старая коллекция telegram_messages больше не используется
+        # Теперь используется posts_search (FRIDA) для поиска
+        self.collection_name = "posts_search"  # По умолчанию используем коллекцию FRIDA
     
     async def create_collection(self, vector_size: int):
         """Создать коллекцию в Qdrant или пересоздать, если размерность не совпадает"""
@@ -278,9 +280,22 @@ class QdrantManager:
             return 0
 
     async def search_similar(self, query_vector: List[float], limit: int = 10, 
-                           filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        """Поиск похожих векторов"""
+                           filters: Optional[Dict[str, Any]] = None,
+                           collection_name: Optional[str] = None) -> List[Dict[str, Any]]:
+        """
+        Поиск похожих векторов
+        
+        Args:
+            query_vector: Вектор запроса
+            limit: Максимальное количество результатов
+            filters: Фильтры для поиска
+            collection_name: Имя коллекции (если None, используется self.collection_name)
+        """
+        # Используем указанную коллекцию или коллекцию по умолчанию
+        target_collection = collection_name or self.collection_name
+        
         try:
+            
             search_filter = None
             if filters:
                 conditions = []
@@ -296,12 +311,17 @@ class QdrantManager:
                     conditions.append(
                         FieldCondition(key="date", range={"lte": filters['date_to']})
                     )
+                if 'topic_id' in filters:
+                    conditions.append(
+                        FieldCondition(key="topic_id", match=MatchValue(value=filters['topic_id']))
+                    )
                 if conditions:
                     search_filter = Filter(must=conditions)
             
-            results = self.client.search(
-                collection_name=self.collection_name,
-                query_vector=query_vector,
+            # Используем query_points вместо search (новый API Qdrant)
+            query_response = self.client.query_points(
+                collection_name=target_collection,
+                query=query_vector,
                 limit=limit,
                 query_filter=search_filter
             )
@@ -312,21 +332,23 @@ class QdrantManager:
                     'score': result.score,
                     'payload': result.payload
                 }
-                for result in results
+                for result in query_response.points
             ]
         except Exception as e:
-            logger.error(f"Ошибка поиска в Qdrant: {e}")
+            logger.error(f"Ошибка поиска в Qdrant (коллекция {target_collection}): {e}")
             raise
     
     async def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
         """Получить информацию о коллекции"""
         try:
             info = self.client.get_collection(collection_name)
+            # В новых версиях Qdrant vectors_count может отсутствовать, используем points_count
+            vectors_count = getattr(info, 'vectors_count', info.points_count)
             return {
                 "points_count": info.points_count,
-                "vectors_count": info.vectors_count,
-                "status": info.status,
-                "optimizer_status": info.optimizer_status
+                "vectors_count": vectors_count,
+                "status": getattr(info, 'status', None),
+                "optimizer_status": getattr(info, 'optimizer_status', None)
             }
         except Exception as e:
             logger.error(f"Ошибка получения информации о коллекции: {e}")
@@ -366,10 +388,17 @@ class EmbeddingService:
             # Если по каким-то причинам структура конфигурации неожиданная, используем значения по умолчанию
             pass
 
-        # Для индексации всегда используем локальный провайдер (OpenAI недоступен в России)
-        # OpenAI может использоваться только для классификации через Yandex Cloud AI
-        logger.info("Используется локальный провайдер эмбеддингов для индексации (sentence-transformers)")
-        self.provider = LocalEmbeddingProvider()
+        # Для поиска используем FRIDA, для индексации - локальный провайдер (legacy)
+        # Получаем настройки FRIDA из конфига
+        frida_device = "cpu"
+        try:
+            if 'topic_modeling' in config:
+                frida_device = config['topic_modeling'].get('frida_device', 'cpu')
+        except Exception:
+            pass
+        
+        logger.info(f"Используется FRIDA провайдер эмбеддингов для поиска (ai-forever/FRIDA, device={frida_device})")
+        self.provider = FRIDAEmbeddingProvider(device=frida_device)
         self.qdrant = QdrantManager(
             host=qdrant_host,
             port=qdrant_port
@@ -410,13 +439,23 @@ class EmbeddingService:
     
     async def search_semantic(self, query: str, limit: int = 10, 
                             filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        """Семантический поиск"""
+        """
+        Семантический поиск с использованием FRIDA
+        
+        Использует FRIDA с режимом search_query для запросов
+        и ищет в коллекции posts_search, где документы индексированы через FRIDA с режимом search_document
+        """
         try:
-            # Получаем эмбеддинг запроса
+            # Получаем эмбеддинг запроса через FRIDA с режимом search_query
             query_embedding = await self.provider.get_embedding(query)
             
-            # Ищем в Qdrant
-            results = await self.qdrant.search_similar(query_embedding, limit, filters)
+            # Ищем в коллекции posts_search (где индексируются документы через FRIDA)
+            results = await self.qdrant.search_similar(
+                query_embedding, 
+                limit, 
+                filters,
+                collection_name="posts_search"  # Используем коллекцию с FRIDA эмбеддингами
+            )
             
             return results
             

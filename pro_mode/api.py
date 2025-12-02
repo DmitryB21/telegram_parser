@@ -2,6 +2,7 @@
 Flask API endpoints для Pro-режима
 """
 
+from dataclasses import asdict
 from flask import Blueprint, request, jsonify, render_template
 import asyncio
 import logging
@@ -13,19 +14,90 @@ from pro_mode.classification_service import onboarding_service, classification_s
 from pro_mode.deduplication_service import deduplication_service
 from pro_mode.embedding_service import embedding_service
 from pro_mode.export_service import export_service
+from pro_mode.topic_modeling_settings import (
+    load_topic_modeling_settings,
+    save_topic_modeling_settings,
+    get_setting_specs,
+    get_setting_groups,
+)
+from pro_mode.topic_modeling_service import TopicModelingService
+from pro_mode.topic_modeling_progress import (
+    get_current_progress,
+    request_cancel,
+)
 from config_utils import get_config
 import asyncpg
 import redis
 
+# Создаем logger ПЕРЕД импортом задач Huey
 logger = logging.getLogger(__name__)
+
+# Импорт задач Huey для topic modeling
+try:
+    from pro_mode.tasks_pro import run_topic_modeling_pipeline
+    TOPIC_MODELING_AVAILABLE = True
+except ImportError:
+    TOPIC_MODELING_AVAILABLE = False
+    logger.warning("Topic modeling tasks не доступны (Huey не настроен?)")
 
 # Создаем Blueprint для Pro-режима
 pro_bp = Blueprint('pro', __name__, url_prefix='/pro')
 
 @pro_bp.route('/')
 def pro_dashboard():
-    """Главная страница Pro-режима"""
+    """Главная страница Pro-режима (требует аутентификации)"""
+    from flask import session, redirect
+    # Проверяем аутентификацию через session (для страниц) или JWT токен (для API)
+    if not session.get('authenticated'):
+        # Пробуем проверить через JWT токен в заголовках
+        from auth.dependencies import get_current_user_sync
+        user = get_current_user_sync()
+        if not user:
+            return redirect('/login')
+        # Если токен валиден, сохраняем в session
+        session['user_id'] = user['id']
+        session['username'] = user['username']
+        session['role'] = user['role']
+        session['authenticated'] = True
     return render_template('pro/dashboard.html')
+
+
+@pro_bp.route('/users')
+def users_management():
+    """Страница управления пользователями (только для администраторов)"""
+    from flask import session, redirect
+    from auth.dependencies import get_current_user_sync
+    
+    # Сначала проверяем session (для обычных переходов по ссылкам)
+    if session.get('authenticated'):
+        user_id = session.get('user_id')
+        if user_id:
+            # Получаем пользователя из БД для проверки актуальности
+            import asyncio
+            from auth.user_service import user_service
+            user = asyncio.run(user_service.get_user_by_id(user_id))
+            if user and user.get("is_active"):
+                # Проверяем роль администратора
+                if user.get("role") != "admin":
+                    return redirect('/pro/')
+                return render_template('pro/users.html')
+    
+    # Если нет session, проверяем JWT токен (для API запросов)
+    user = get_current_user_sync()
+    if not user:
+        return redirect('/login')
+    
+    # Если токен валиден, сохраняем в session
+    session['user_id'] = user['id']
+    session['username'] = user['username']
+    session['role'] = user['role']
+    session['authenticated'] = True
+    
+    # Проверяем роль администратора
+    if user.get("role") != "admin":
+        return redirect('/pro/')
+    
+    return render_template('pro/users.html')
 
 @pro_bp.route('/onboarding')
 def onboarding():
@@ -198,96 +270,7 @@ def get_channel_recommendations():
         return jsonify({'error': 'Ошибка получения рекомендаций'}), 500
 
 
-@pro_bp.route('/api/classify/run', methods=['POST'])
-def run_batch_classification():
-    """Запустить пакетную классификацию последних N сообщений"""
-    try:
-        data = request.get_json(silent=True) or {}
-        limit = int(data.get('limit', 1000))
-        threshold = float(data.get('threshold', 0.5))  # Используем 0.5 как дефолт для лучшего покрытия
-        topic_ids = data.get('topic_ids', [])
-        channel_ids = data.get('channel_ids', [])
-        
-        logger.info(f"📥 Запрос на классификацию: limit={limit}, threshold={threshold}, topics={len(topic_ids) if topic_ids else 'all'}, channels={len(channel_ids) if channel_ids else 'all'}")
-        
-        # Логируем используемый провайдер
-        provider_type = type(classification_service.classification_provider).__name__
-        logger.info(f"🔧 Используемый провайдер эмбеддингов: {provider_type}")
-        
-        # Для простоты возвращаем синхронный вызов
-        # В будущем можно добавить Huey task
-        result = asyncio.run(classification_service.classify_recent_messages(
-            limit=limit,
-            threshold=threshold,
-            topic_ids=topic_ids if topic_ids else None,
-            channel_ids=channel_ids if channel_ids else None
-        ))
-        
-        logger.info(f"✅ Классификация завершена успешно: {result}")
-        return jsonify({'status': 'ok', 'task_id': 'sync', 'result': result})
-    except Exception as e:
-        logger.error(f"❌ Ошибка запуска классификации: {e}")
-        import traceback
-        logger.error(f"Трассировка: {traceback.format_exc()}")
-        return jsonify({'error': f'Ошибка запуска классификации: {str(e)}'}), 500
-
-@pro_bp.route('/api/classify/status/<task_id>', methods=['GET'])
-def get_classification_status(task_id):
-    """Получить статус задачи классификации"""
-    try:
-        # Для синхронной задачи возвращаем статус завершенной
-        return jsonify({
-            'status': 'ok',
-            'finished': True,
-            'current': 0,
-            'total': 0,
-            'classified': 0,
-            'unclassified': 0
-        })
-    except Exception as e:
-        logger.error(f"Ошибка получения статуса классификации: {e}")
-        return jsonify({'error': 'Ошибка получения статуса'}), 500
-
-@pro_bp.route('/api/classify/export', methods=['GET'])
-def export_classification():
-    """Экспортировать результаты классификации"""
-    try:
-        topic_ids = request.args.getlist('topic_ids', type=int)
-        threshold = float(request.args.get('threshold', 0.5))  # Используем 0.5 как дефолт (было 0.8)
-        
-        result = asyncio.run(export_service.export_classification_results(
-            topic_ids=topic_ids if topic_ids else None,
-            threshold=threshold
-        ))
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f"Ошибка экспорта классификации: {e}")
-        return jsonify({'error': 'Ошибка экспорта'}), 500
-
-@pro_bp.route('/api/classify/download/parquet', methods=['GET'])
-def download_classification_parquet():
-    """Скачать файл classification.parquet"""
-    try:
-        from flask import send_file
-        return send_file('artifacts/classification/classification.parquet', 
-                        as_attachment=True,
-                        download_name='classification.parquet')
-    except Exception as e:
-        logger.error(f"Ошибка скачивания parquet: {e}")
-        return jsonify({'error': 'Файл не найден'}), 404
-
-@pro_bp.route('/api/classify/download/json', methods=['GET'])
-def download_classification_json():
-    """Скачать файл classification.json"""
-    try:
-        from flask import send_file
-        return send_file('artifacts/classification/classification.json',
-                        as_attachment=True,
-                        download_name='classification.json',
-                        mimetype='application/json')
-    except Exception as e:
-        logger.error(f"Ошибка скачивания json: {e}")
-        return jsonify({'error': 'Файл не найден'}), 404
+# API endpoints старого функционала классификации удалены - используется только тематическое моделирование
 
 @pro_bp.route('/api/feed', methods=['GET'])
 def get_event_feed():
@@ -305,6 +288,8 @@ def get_event_feed():
             filters['date_to'] = request.args.get('date_to')
         if request.args.get('topic_id'):
             filters['topic_id'] = int(request.args.get('topic_id'))
+        if request.args.get('cluster_id'):
+            filters['cluster_id'] = request.args.get('cluster_id')
         
         events = asyncio.run(pro_mode_service.get_event_feed(user_id, limit, offset, filters))
         # Если нет primary_topic_id у кластеров, попробуем бэкфилл и повторим один раз
@@ -506,17 +491,79 @@ def trends_page():
 
 @pro_bp.route('/api/trends', methods=['GET'])
 def get_trends():
-    """Получить трендовые события"""
+    """Получить трендовые события с обнаружением всплесков интереса"""
     try:
-        period = request.args.get('period', 'daily')
-        limit = int(request.args.get('limit', 10))
+        # Параметры для обнаружения всплесков
+        window_hours = int(request.args.get('window_hours', 6))
+        z_threshold = float(request.args.get('z_threshold', 2.0))
+        limit = int(request.args.get('limit', 20))
         
-        trends = asyncio.run(pro_mode_service.get_trending_events(period, limit))
+        # Используем логику со всплесками для событий (кластеров)
+        trends = asyncio.run(pro_mode_service.get_trending_events_with_spikes(
+            window_hours=window_hours,
+            z_threshold=z_threshold,
+            limit=limit
+        ))
         
-        return jsonify({'trends': trends})
+        # Форматируем для UI
+        formatted_trends = []
+        for trend in trends:
+            # Определяем направление тренда на основе z-score
+            if trend['is_spike']:
+                trend_direction = 'spike'
+                trend_icon = '🔥'
+            elif trend['z_score'] > 1.0:
+                trend_direction = 'up'
+                trend_icon = '📈'
+            elif trend['z_score'] < -1.0:
+                trend_direction = 'down'
+                trend_icon = '📉'
+            else:
+                trend_direction = 'stable'
+                trend_icon = '➡️'
+            
+            # Вычисляем процент роста относительно среднего значения
+            # Показываем, насколько текущее окно (6 часов) выше среднего за период
+            growth_percentage = 0.0
+            if 'mean_count' in trend and trend['mean_count'] > 0:
+                # Процент роста = (текущее - среднее) / среднее * 100
+                growth_percentage = round(((trend['current_count'] - trend['mean_count']) / trend['mean_count']) * 100, 1)
+            elif trend['recent_messages'] > 0:
+                # Если нет среднего значения, но есть сообщения в текущем окне
+                growth_percentage = 100.0
+            
+            formatted_trends.append({
+                'cluster_id': trend['cluster_id'],
+                'event_id': trend['event_id'],
+                'title': trend['title'],
+                'summary': trend['summary'],
+                'topic_id': trend['topic_id'],
+                'topic_name': trend['topic_name'],
+                'topic_color': trend['topic_color'],
+                'message_count': trend['total_messages'],
+                'recent_messages': trend['recent_messages'],
+                'channel_count': trend['channel_count'],
+                'total_views': trend['total_views'],
+                'total_forwards': trend['total_forwards'],
+                'avg_similarity': trend.get('avg_similarity', 0.0),
+                'growth_percentage': growth_percentage,
+                'trend_direction': trend_direction,
+                'trend_icon': trend_icon,
+                'is_spike': trend['is_spike'],
+                'z_score': trend['z_score'],
+                'spike_intensity': trend['spike_intensity'],
+                'popularity_score': trend['popularity_score'],
+                'mean_count': trend['mean_count'],
+                'current_count': trend['current_count'],
+                'window_hours': trend['window_hours'],
+                'first_mention_at': trend['first_mention_at'],
+                'last_mention_at': trend['last_mention_at']
+            })
+        
+        return jsonify({'trends': formatted_trends})
         
     except Exception as e:
-        logger.error(f"Ошибка получения трендов: {e}")
+        logger.error(f"Ошибка получения трендов: {e}", exc_info=True)
         return jsonify({'error': 'Ошибка получения трендов'}), 500
 
 @pro_bp.route('/api/trends/connections/<int:topic_id>', methods=['GET'])
@@ -577,34 +624,7 @@ def get_trend_analytics():
         logger.error(f"Ошибка получения аналитики трендов: {e}")
         return jsonify({'error': 'Ошибка получения аналитики трендов'}), 500
 
-@pro_bp.route('/api/classify/reprocess', methods=['POST'])
-def reprocess_classification():
-    """Переклассифицировать сообщения с новым порогом"""
-    try:
-        data = request.get_json() or {}
-        threshold = data.get('threshold', 0.8)
-        limit = data.get('limit', 1000)
-        
-        # Запускаем переклассификацию через Huey
-        from pro_mode.tasks_pro import reclassify_messages_task
-        task = reclassify_messages_task(threshold, limit)
-        
-        return jsonify({
-            "status": "ok",
-            "result": {
-                "task_id": str(task.id),
-                "threshold": threshold,
-                "limit": limit,
-                "message": "Переклассификация запущена"
-            }
-        })
-        
-    except Exception as e:
-        logger.error(f"Ошибка запуска переклассификации: {e}")
-        return jsonify({
-            "status": "error",
-            "error": str(e)
-        }), 500
+# API endpoints старого функционала классификации удалены - используется только тематическое моделирование
 
 @pro_bp.route('/api/dedup/reprocess', methods=['POST'])
 def reprocess_deduplication():
@@ -745,16 +765,7 @@ def get_event_details(cluster_id):
         logger.error(f"Ошибка получения деталей события: {e}")
         return jsonify({'error': 'Ошибка получения деталей события'}), 500
 
-@pro_bp.route('/api/clustering/analyze', methods=['GET'])
-def analyze_clustering_quality():
-    """Анализ качества кластеризации с метриками и рекомендациями"""
-    try:
-        limit = int(request.args.get('limit', 1000))
-        analysis = asyncio.run(deduplication_service.analyze_clustering_quality(limit))
-        return jsonify(analysis)
-    except Exception as e:
-        logger.error(f"Ошибка анализа кластеризации: {e}")
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+# API endpoints старого функционала кластеризации удалены - используется только тематическое моделирование
 
 @pro_bp.route('/api/dedup/split_large', methods=['POST'])
 def split_large_clusters():
@@ -778,92 +789,9 @@ def split_large_clusters():
         logger.error(f"Ошибка автосплита крупных кластеров: {e}")
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
-@pro_bp.route('/api/clustering/run', methods=['POST'])
-def run_clustering():
-    """Запустить основную кластеризацию (HDBSCAN с PCA)"""
-    try:
-        from pro_mode.deduplication_service import deduplication_service
+# API endpoints старого функционала кластеризации удалены - используется только тематическое моделирование
 
-        payload = request.get_json(silent=True) or {}
-        limit = int(payload.get('limit', 1000))
-        min_cluster_size = int(payload.get('min_cluster_size', 3))
-        pca_dimensions = int(payload.get('pca_dimensions', 50))
-        time_window_days = int(payload.get('time_window_days', 7))
-        
-        # Новые параметры
-        cluster_selection_epsilon = payload.get('cluster_selection_epsilon')
-        if cluster_selection_epsilon is not None:
-            cluster_selection_epsilon = float(cluster_selection_epsilon)
-        
-        disable_pca = payload.get('disable_pca', False)
-        if isinstance(disable_pca, str):
-            disable_pca = disable_pca.lower() == 'true'
-        
-        # Параметры для генерации заголовков
-        max_title_texts = int(payload.get('max_title_texts', 10))
-        max_title_chars_per_text = int(payload.get('max_title_chars_per_text', 500))
-
-        result = asyncio.run(deduplication_service.run_clustering(
-            limit=limit,
-            min_cluster_size=min_cluster_size,
-            pca_dimensions=pca_dimensions,
-            time_window_days=time_window_days,
-            cluster_selection_epsilon=cluster_selection_epsilon,
-            disable_pca=disable_pca,
-            max_title_texts=max_title_texts,
-            max_title_chars_per_text=max_title_chars_per_text
-        ))
-
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f"Ошибка кластеризации: {e}")
-        return jsonify({'status': 'error', 'message': str(e)}), 500
-
-@pro_bp.route('/api/clustering/hdbscan', methods=['POST'])
-def run_hdbscan_clustering():
-    """Запустить HDBSCAN кластеризацию с PCA (legacy endpoint)"""
-    try:
-        from pro_mode.deduplication_service import deduplication_service
-
-        payload = request.get_json(silent=True) or {}
-        limit = int(payload.get('limit', 1000))
-        min_cluster_size = int(payload.get('min_cluster_size', 3))
-        pca_dimensions = int(payload.get('pca_dimensions', 50))
-        time_window_days = int(payload.get('time_window_days', 7))
-
-        result = asyncio.run(deduplication_service.run_clustering(
-            limit=limit,
-            min_cluster_size=min_cluster_size,
-            pca_dimensions=pca_dimensions,
-            time_window_days=time_window_days
-        ))
-
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f"Ошибка HDBSCAN кластеризации: {e}")
-        return jsonify({'status': 'error', 'message': str(e)}), 500
-
-@pro_bp.route('/api/index', methods=['POST'])
-def trigger_indexing():
-    """Триггер индексации сообщений (фоновая задача)"""
-    try:
-        from pro_mode.tasks_pro import index_messages_batch
-        payload = request.get_json(silent=True) or {}
-        limit = int(payload.get('limit', 1000))
-        since = payload.get('since')  # ISO строка или None
-        
-        # Запуск задачи напрямую
-        task = index_messages_batch(limit, since)
-        
-        return jsonify({
-            'status': 'queued', 
-            'limit': limit, 
-            'since': since,
-            'task_id': task.id
-        })
-    except Exception as e:
-        logger.error(f"Ошибка постановки индексации: {e}")
-        return jsonify({'error': 'Ошибка постановки задачи индексации'}), 500
+# API endpoints старого функционала индексации удалены - используется только тематическое моделирование
 
 @pro_bp.route('/api/dedup/run', methods=['POST'])
 def run_dedup():
@@ -906,247 +834,106 @@ async def _get_pro_stats_async():
         from config_utils import get_config
         
         config = get_config()
-        conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
         
-        # Общее количество сообщений
-        total_messages = await conn.fetchval("SELECT COUNT(*) FROM messages")
-        
-        # Статус Qdrant
-        qdrant_status = "✅ Доступен"
+        # Пробуем подключиться к PostgreSQL с таймаутом
         try:
-            collections = await embedding_service.qdrant.get_collections()
-            collection_count = len(collections.collections)
-        except Exception:
-            qdrant_status = "❌ Недоступен"
-            collection_count = 0
+            conn = await asyncio.wait_for(
+                asyncpg.connect(dsn=config['postgresql']['dsn'], timeout=5),
+                timeout=10.0
+            )
+        except (asyncio.TimeoutError, Exception) as e:
+            logger.error(f"Ошибка подключения к PostgreSQL: {e}")
+            # Возвращаем статистику без данных из PostgreSQL
+            return {
+                "indexed_messages": 0,
+                "total_messages": 0,
+                "indexing_progress": 0,
+                "qdrant_status": "❌ Ошибка подключения к PostgreSQL",
+                "collections_count": 0,
+                "collection_info": {"points_count": 0, "vectors_count": 0},
+                "events_count": 0,
+                "topics_count": 0,
+                "channels_count": 0,
+                "classified_messages": 0,
+                "postgresql_status": "❌ Недоступен"
+            }
         
-        # Информация о коллекции telegram_messages
-        collection_info = {"points_count": 0, "vectors_count": 0}
-        indexed_count = 0  # Используем реальное количество векторов из Qdrant
-        if qdrant_status == "✅ Доступен":
+        try:
+            # Общее количество сообщений
+            total_messages = await conn.fetchval("SELECT COUNT(*) FROM messages")
+            
+            # Статус Qdrant
+            qdrant_status = "✅ Доступен"
             try:
-                collection_info = await embedding_service.qdrant.get_collection_info("telegram_messages")
+                collections = await embedding_service.qdrant.get_collections()
+                collection_count = len(collections.collections)
             except Exception:
-                pass
-            try:
-                # Точное количество точек (векторов) в коллекции
-                vectors_count = await embedding_service.qdrant.count_points("telegram_messages", exact=True)
-                indexed_count = vectors_count  # Используем точное количество из Qdrant
-                collection_info["vectors_count"] = vectors_count
-                collection_info["points_count"] = vectors_count
-            except Exception:
-                pass
-        
-        # Дополнительная статистика для общей статистики
-        events_count = await conn.fetchval("SELECT COUNT(*) FROM dedup_clusters")
-        topics_count = await conn.fetchval("SELECT COUNT(*) FROM topics")
-        channels_count = await conn.fetchval("SELECT COUNT(*) FROM channels")
-        classified_messages = await conn.fetchval("SELECT COUNT(DISTINCT message_id) FROM message_topics")
-        
-        await conn.close()
-        
-        return {
-            "indexed_messages": indexed_count or 0,
-            "total_messages": total_messages or 0,
-            "indexing_progress": round((indexed_count or 0) / max(total_messages or 1, 1) * 100, 1),
-            "qdrant_status": qdrant_status,
-            "collections_count": collection_count,
-            "collection_info": {
-                "points_count": collection_info.get("points_count", 0),
-                "vectors_count": collection_info.get("vectors_count", 0)
-            },
-            # Дополнительные поля для общей статистики
-            "events_count": events_count or 0,
-            "topics_count": topics_count or 0,
-            "channels_count": channels_count or 0,
-            "classified_messages": classified_messages or 0
-        }
+                qdrant_status = "❌ Недоступен"
+                collection_count = 0
+            
+            # Информация о коллекции posts_search (FRIDA)
+            collection_info = {"points_count": 0, "vectors_count": 0}
+            indexed_count = 0  # Используем реальное количество векторов из Qdrant
+            if qdrant_status == "✅ Доступен":
+                try:
+                    collection_info = await embedding_service.qdrant.get_collection_info("posts_search")
+                except Exception:
+                    pass
+                try:
+                    # Точное количество точек (векторов) в коллекции posts_search
+                    vectors_count = await embedding_service.qdrant.count_points("posts_search", exact=True)
+                    indexed_count = vectors_count  # Используем точное количество из Qdrant
+                    collection_info["vectors_count"] = vectors_count
+                    collection_info["points_count"] = vectors_count
+                except Exception:
+                    pass
+            
+            # Дополнительная статистика для общей статистики
+            events_count = await conn.fetchval("SELECT COUNT(*) FROM dedup_clusters")
+            topics_count = await conn.fetchval("SELECT COUNT(*) FROM topics")
+            channels_count = await conn.fetchval("SELECT COUNT(*) FROM channels")
+            classified_messages = await conn.fetchval("SELECT COUNT(DISTINCT message_id) FROM message_topics")
+            
+            await conn.close()
+            
+            return {
+                "indexed_messages": indexed_count or 0,
+                "total_messages": total_messages or 0,
+                "indexing_progress": round((indexed_count or 0) / max(total_messages or 1, 1) * 100, 1),
+                "qdrant_status": qdrant_status,
+                "collections_count": collection_count,
+                "collection_info": {
+                    "points_count": collection_info.get("points_count", 0),
+                    "vectors_count": collection_info.get("vectors_count", 0)
+                },
+                # Дополнительные поля для общей статистики
+                "events_count": events_count or 0,
+                "topics_count": topics_count or 0,
+                "channels_count": channels_count or 0,
+                "classified_messages": classified_messages or 0,
+                "postgresql_status": "✅ Доступен"
+            }
+        finally:
+            if not conn.is_closed():
+                await conn.close()
         
     except Exception as e:
-        logger.error(f"Ошибка получения статистики: {e}")
+        logger.error(f"Ошибка получения статистики: {e}", exc_info=True)
         return {
             "indexed_messages": 0,
             "total_messages": 0,
             "indexing_progress": 0,
             "qdrant_status": "❌ Ошибка",
             "collections_count": 0,
-            "collection_info": {"points_count": 0, "vectors_count": 0}
+            "collection_info": {"points_count": 0, "vectors_count": 0},
+            "events_count": 0,
+            "topics_count": 0,
+            "channels_count": 0,
+            "classified_messages": 0,
+            "postgresql_status": "❌ Ошибка"
         }
 
-@pro_bp.route('/api/index/run', methods=['POST'])
-def run_indexing():
-    """Запуск индексации сообщений с настройками"""
-    try:
-        data = request.get_json() or {}
-        
-        # Извлекаем параметры из запроса
-        settings = {
-            'batch_size': data.get('batch_size', 50),
-            'limit': data.get('limit', 1000),
-            'threads': data.get('threads', 4),
-            'model': data.get('model', 'sberbank-ai/sbert_large_nlu_ru'),
-            'min_text_length': data.get('min_text_length', 10),
-            'days_back': data.get('days_back', 0),
-            'skip_existing': data.get('skip_existing', True)
-        }
-        
-        # Валидация параметров
-        if settings['batch_size'] < 1 or settings['batch_size'] > 500:
-            return jsonify({"status": "error", "error": "Размер батча должен быть от 1 до 500"}), 400
-        
-        if settings['limit'] < 0 or settings['limit'] > 10000:
-            return jsonify({"status": "error", "error": "Лимит сообщений должен быть от 0 до 10000"}), 400
-        
-        if settings['threads'] < 1 or settings['threads'] > 16:
-            return jsonify({"status": "error", "error": "Количество потоков должно быть от 1 до 16"}), 400
-        
-        # Запускаем индексацию асинхронно через Huey
-        from pro_mode.tasks_pro import index_batch_task, update_indexing_status, check_task_completion
-        task = index_batch_task(settings)
-        task_id = str(task.id)
-        
-        # Сохраняем task_id в Redis для отслеживания
-        import redis
-        from config_utils import get_config
-        import time
-        config = get_config()
-        redis_client = redis.Redis(
-            host=config['redis']['host'],
-            port=int(config['redis']['port']),
-            decode_responses=True
-        )
-        
-        task_key = f"huey:telegram-parser:task:{task_id}"
-        redis_client.hset(task_key, mapping={
-            'status': 'running',
-            'started_at': str(time.time())
-        })
-        redis_client.expire(task_key, 3600)
-        
-        # Запускаем задачу обновления статуса после завершения основной задачи
-        # Используем отдельную задачу для обновления статуса
-        update_indexing_status(task_id, 'running')
-        
-        # Запускаем задачу проверки завершения через 2 секунды
-        # В Huey используем schedule() метод для отложенного выполнения
-        try:
-            check_task_completion.schedule(args=(task_id,), delay=2)
-        except Exception as e:
-            logger.warning(f"Не удалось запланировать проверку статуса: {e}")
-        
-        return jsonify({
-            "status": "ok",
-            "task_id": task_id,
-            "message": "Индексация запущена в фоновом режиме",
-            "settings": settings
-        })
-        
-    except Exception as e:
-        logger.error(f"Ошибка запуска индексации: {e}")
-        return jsonify({
-            "status": "error",
-            "error": str(e)
-        }), 500
-
-
-@pro_bp.route('/api/index/status', methods=['GET'])
-def get_indexing_status():
-    """Получение статуса индексации"""
-    try:
-        task_id = request.args.get('task_id')
-        
-        if not task_id:
-            return jsonify({
-                "status": "error",
-                "error": "task_id обязателен"
-            }), 400
-        
-        # Получаем статус задачи из Huey через Redis
-        # Подключаемся к Redis напрямую для получения статуса задачи
-        config = get_config()
-        redis_client = redis.Redis(
-            host=config['redis']['host'],
-            port=int(config['redis']['port']),
-            decode_responses=True
-        )
-        
-        # Проверяем статус задачи в Redis
-        # Пробуем разные варианты ключей
-        possible_keys = [
-            f"huey:telegram-parser:task:{task_id}",
-            f"huey:telegram-parser:result:{task_id}",
-            f"huey:telegram-parser:{task_id}",
-            f"huey:task:{task_id}",
-            f"huey:result:{task_id}"
-        ]
-        
-        task_data = None
-        used_key = None
-        
-        for key in possible_keys:
-            task_data = redis_client.hgetall(key)
-            if task_data:
-                used_key = key
-                logger.info(f"Найдена задача по ключу: {key}")
-                break
-        
-        if not task_data:
-            # Если не нашли, попробуем получить список всех ключей для отладки
-            all_keys = redis_client.keys("huey:*")
-            logger.warning(f"Задача {task_id} не найдена. Доступные ключи Huey: {all_keys[:10]}")  # Показываем первые 10
-            return jsonify({
-                "status": "error",
-                "error": f"Задача не найдена. Проверенные ключи: {possible_keys}"
-            }), 404
-        
-        # Проверяем статус задачи
-        if task_data.get('status') == 'finished':
-            if task_data.get('error'):
-                return jsonify({
-                    "status": "error",
-                    "error": task_data.get('error'),
-                    "completed": True
-                })
-            else:
-                # Парсим результат из строки
-                import json
-                try:
-                    result_str = task_data.get('result', '{}')
-                    # Если результат уже в формате словаря, используем его
-                    if isinstance(result_str, dict):
-                        result = result_str
-                    else:
-                        # Пытаемся распарсить JSON
-                        result = json.loads(result_str)
-                    
-                    return jsonify({
-                        "status": "ok",
-                        "result": result,
-                        "completed": True
-                    })
-                except Exception as e:
-                    logger.warning(f"Ошибка парсинга результата: {e}, результат: {task_data.get('result')}")
-                    return jsonify({
-                        "status": "ok",
-                        "result": {"processed": 0, "indexed": 0},
-                        "completed": True
-                    })
-        else:
-            # Задача еще выполняется
-            return jsonify({
-                "status": "running",
-                "processed": 0,
-                "indexed": 0,
-                "total": 0,
-                "completed": False
-            })
-            
-    except Exception as e:
-        logger.error(f"Ошибка получения статуса индексации: {e}")
-        return jsonify({
-            "status": "error",
-            "error": str(e)
-        }), 500
+# API endpoints старого функционала индексации удалены - используется только тематическое моделирование
 
 
 @pro_bp.route('/api/reset', methods=['POST'])
@@ -1292,12 +1079,27 @@ async def _reset_all_data_async():
         
         # 2. Очистка Qdrant
         logger.info("🧹 Очистка Qdrant...")
+        deleted_collections = []
+        qdrant_errors: Dict[str, str] = {}
         try:
-            await embedding_service.qdrant.delete_collection("telegram_messages")
-            results['qdrant_deleted'] = True
-            logger.info("✅ Коллекция Qdrant удалена")
+            collections_response = embedding_service.qdrant.client.get_collections()
+            for collection in collections_response.collections:
+                name = getattr(collection, "name", None)
+                if not name:
+                    continue
+                try:
+                    await embedding_service.qdrant.delete_collection(name)
+                    deleted_collections.append(name)
+                except Exception as col_exc:
+                    error_message = str(col_exc)
+                    qdrant_errors[name] = error_message
+                    logger.error(f"❌ Ошибка удаления коллекции {name}: {error_message}")
+
+            results['qdrant_deleted_collections'] = deleted_collections
+            if qdrant_errors:
+                results['qdrant_errors'] = qdrant_errors
         except Exception as e:
-            logger.error(f"❌ Ошибка удаления коллекции Qdrant: {e}")
+            logger.error(f"❌ Ошибка получения списка коллекций Qdrant: {e}")
             results['qdrant_error'] = str(e)
         
         # 3. Очистка Redis
@@ -1641,28 +1443,7 @@ async def _add_default_topics_async():
         await conn.close()
 
 
-@pro_bp.route('/api/export/clustering', methods=['POST'])
-def export_clustering_results():
-    """Экспорт результатов кластеризации"""
-    try:
-        from pro_mode.export_service import export_service
-        data = request.get_json() or {}
-        include_singles = data.get('include_singles', True)
-        
-        # Запускаем экспорт
-        result = asyncio.run(export_service.export_clustering_results(include_singles))
-        
-        return jsonify({
-            "status": "ok",
-            "result": result
-        })
-        
-    except Exception as e:
-        logger.error(f"Ошибка экспорта результатов кластеризации: {e}")
-        return jsonify({
-            "status": "error",
-            "error": str(e)
-        }), 500
+# API endpoints старого функционала экспорта кластеризации удалены - используется только тематическое моделирование
 
 @pro_bp.route('/api/model/info', methods=['GET'])
 def get_model_info():
@@ -1685,29 +1466,19 @@ def get_model_info():
                 'performance': 'Медленная',
                 'description': 'Русскоязычная модель с высокой размерностью, но плохим качеством кластеризации'
             },
-            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': {
-                'name': 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
-                'display_name': 'Paraphrase Multilingual MiniLM L12 v2',
-                'dimension': 384,
-                'avg_similarity': 0.219,
-                'clustering_quality': 'Отличное',
-                'single_clusters': '0%',
-                'performance': 'Быстрая',
-                'description': 'Многоязычная модель с оптимальным качеством кластеризации'
-            },
-            'sentence-transformers/all-MiniLM-L6-v2': {
-                'name': 'sentence-transformers/all-MiniLM-L6-v2',
-                'display_name': 'All MiniLM L6 v2',
-                'dimension': 384,
-                'avg_similarity': 0.25,
-                'clustering_quality': 'Хорошее',
-                'single_clusters': '5%',
-                'performance': 'Быстрая',
-                'description': 'Компактная многоязычная модель с хорошим качеством'
-            }
         }
         
-        current_model = model_stats.get(model_name, model_stats['sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'])
+        # Используем FRIDA как модель по умолчанию
+        current_model = model_stats.get(model_name, {
+            'name': 'ai-forever/FRIDA',
+            'display_name': 'FRIDA (ai-forever)',
+            'dimension': 1536,
+            'avg_similarity': 0.0,
+            'clustering_quality': 'Хорошее',
+            'single_clusters': '0%',
+            'performance': 'Быстрая',
+            'description': 'Русскоязычная модель для поиска и классификации'
+        })
         
         return jsonify({
             "status": "ok",
@@ -1724,50 +1495,14 @@ def get_model_info():
 
 @pro_bp.route('/api/model/switch', methods=['POST'])
 def switch_model():
-    """Переключить модель эмбеддингов"""
+    """Переключить модель эмбеддингов (устаревший эндпоинт - теперь используется только FRIDA)"""
     try:
-        data = request.get_json()
-        model_name = data.get('model_name')
-        
-        if not model_name:
-            return jsonify({
-                "status": "error",
-                "error": "model_name обязателен"
-            }), 400
-        
-        # Валидация модели
-        valid_models = [
-            'sberbank-ai/sbert_large_nlu_ru',
-            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
-            'sentence-transformers/all-MiniLM-L6-v2'
-        ]
-        
-        if model_name not in valid_models:
-            return jsonify({
-                "status": "error",
-                "error": f"Неподдерживаемая модель: {model_name}"
-            }), 400
-        
-        # Обновляем модель в сервисе
-        from pro_mode.embedding_service import embedding_service
-        embedding_service.provider.model_name = model_name
-        
-        # Обновляем размерность
-        model_dimensions = {
-            'sberbank-ai/sbert_large_nlu_ru': 1024,
-            'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2': 384,
-            'sentence-transformers/all-MiniLM-L6-v2': 384
-        }
-        embedding_service.provider.dimension = model_dimensions[model_name]
-        
-        # Сбрасываем загруженную модель для перезагрузки
-        embedding_service.provider._model = None
-        
+        # Этот эндпоинт больше не используется, так как теперь используется только FRIDA
         return jsonify({
-            "status": "ok",
-            "message": f"Модель переключена на {model_name}",
-            "model_name": model_name,
-            "dimension": model_dimensions[model_name]
+            "status": "deprecated",
+            "message": "Переключение моделей больше не поддерживается. Используется только FRIDA (ai-forever/FRIDA)",
+            "current_model": "ai-forever/FRIDA",
+            "dimension": 1536
         })
         
     except Exception as e:
@@ -1776,4 +1511,403 @@ def switch_model():
             "status": "error",
             "error": str(e)
         }), 500
+
+
+# ============================================================================
+# TOPIC MODELING API ENDPOINTS
+# ============================================================================
+
+@pro_bp.route('/api/topic-modeling/run', methods=['POST'])
+def run_topic_modeling():
+    """
+    Запустить пайплайн тематического моделирования через Huey
+    
+    Параметры (JSON):
+        - limit (int, optional): Лимит постов для обработки
+        - days_back (int, default=30): Количество дней назад для загрузки постов
+        - async (bool, default=True): Запустить асинхронно через Huey
+    
+    Returns:
+        JSON с task_id (если async=True) или результатом выполнения
+    """
+    try:
+        if not TOPIC_MODELING_AVAILABLE:
+            return jsonify({
+                "status": "error",
+                "error": "Topic modeling tasks не доступны. Проверьте настройку Huey."
+            }), 500
+        
+        data = request.get_json() or {}
+        limit = data.get('limit')
+        days_back = data.get('days_back', 30)
+        run_async = data.get('async', True)
+        run_classification = data.get('run_classification', True)  # По умолчанию включено
+        
+        logger.info(f"Запрос на запуск topic modeling: limit={limit}, days_back={days_back}, async={run_async}, run_classification={run_classification}")
+        
+        if run_async:
+            # Запускаем через Huey (асинхронно)
+            task = run_topic_modeling_pipeline(limit=limit, days_back=days_back, run_classification=run_classification)
+            task_id = task.id if hasattr(task, 'id') else str(task)
+            
+            logger.info(f"Задача topic modeling поставлена в очередь Huey: {task_id}")
+            
+            return jsonify({
+                "status": "ok",
+                "message": "Задача тематического моделирования поставлена в очередь",
+                "task_id": task_id,
+                "async": True
+            })
+        else:
+            # Запускаем синхронно (не рекомендуется для больших объемов)
+            from pro_mode.topic_modeling_service import TopicModelingService
+            
+            async def _run_sync():
+                service = TopicModelingService()
+                return await service.run_full_pipeline(
+                    fetch_from_db=True,
+                    run_classification=run_classification
+                )
+            
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                result = loop.run_until_complete(_run_sync())
+                return jsonify({
+                    "status": "ok",
+                    "message": "Тематическое моделирование завершено",
+                    "result": result,
+                    "async": False
+                })
+            finally:
+                loop.close()
+        
+    except Exception as e:
+        logger.error(f"Ошибка запуска topic modeling: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/classification/run', methods=['POST'])
+def run_classification():
+    """
+    Ручной запуск классификации сообщений по темам
+    
+    Параметры (JSON):
+        - limit (int, optional): Лимит сообщений для классификации
+        - message_ids (list, optional): Список ID сообщений для классификации
+    
+    Returns:
+        JSON с результатом классификации
+    """
+    try:
+        from pro_mode.classification_service import ClassificationService
+        
+        data = request.get_json() or {}
+        limit = data.get('limit')
+        message_ids = data.get('message_ids')
+        
+        logger.info(f"Запрос на запуск классификации: limit={limit}, message_ids={message_ids}")
+        
+        async def _run_classification():
+            service = ClassificationService()
+            result = await service.classify_all_messages_in_pipeline(
+                message_ids=message_ids,
+                limit=limit
+            )
+            return result
+        
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            result = loop.run_until_complete(_run_classification())
+            return jsonify({
+                "status": "ok",
+                "message": "Классификация завершена",
+                "result": result
+            })
+        finally:
+            loop.close()
+        
+    except Exception as e:
+        logger.error(f"Ошибка запуска классификации: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topics/replace-universal', methods=['POST'])
+def replace_topics_universal():
+    """
+    Заменить все темы на универсальный список из 12 тем (автоматически, без подтверждения)
+    
+    Returns:
+        JSON с результатом операции
+    """
+    try:
+        import sys
+        import os
+        import importlib.util
+        
+        # Добавляем путь к проекту для импорта миграции
+        # __file__ = pro_mode/api.py, нужно получить корень проекта (telegram_parser)
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        
+        # Импортируем функцию из правильной миграции (используем importlib для файлов с цифрами в начале)
+        migration_file = os.path.join(project_root, 'migrations', '006_replace_topics_with_universal.py')
+        spec = importlib.util.spec_from_file_location("migration_006", migration_file)
+        migration_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration_module)
+        
+        # Вызываем функцию замены тем
+        # Перехватываем SystemExit, если функция вызывает sys.exit()
+        try:
+            migration_module.replace_topics()
+        except SystemExit as e:
+            if e.code != 0:
+                raise Exception(f"Миграция завершилась с ошибкой: {e.code}")
+        
+        # Инвалидируем кеш классификации
+        try:
+            from pro_mode.classification_service import ClassificationService
+            service = ClassificationService()
+            service.invalidate_cache()
+        except Exception:
+            pass
+        
+        return jsonify({
+            "status": "ok",
+            "message": "Темы успешно заменены на универсальный список",
+            "result": {
+                "success": True,
+                "message": "Замена тем выполнена успешно"
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка замены тем: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/classification/invalidate-cache', methods=['POST'])
+def invalidate_classification_cache():
+    """
+    Инвалидировать кеш эталонов тем для классификации
+    
+    Returns:
+        JSON с результатом операции
+    """
+    try:
+        from pro_mode.classification_service import ClassificationService
+        
+        service = ClassificationService()
+        service.invalidate_cache()
+        
+        logger.info("Кеш эталонов тем инвалидирован через API")
+        
+        return jsonify({
+            "status": "ok",
+            "message": "Кеш эталонов тем успешно инвалидирован"
+        })
+        
+    except Exception as e:
+        logger.error(f"Ошибка инвалидации кеша: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/titles/regenerate', methods=['POST'])
+def regenerate_topic_titles():
+    """
+    Перегенерация заголовков через Qwen (без индексации/BERTopic).
+    """
+    try:
+        data = request.get_json() or {}
+        limit = data.get('limit')
+        limit_value = limit if isinstance(limit, int) and limit > 0 else None
+
+        service = TopicModelingService()
+        result = asyncio.run(service.regenerate_titles(limit=limit_value))
+
+        return jsonify({
+            "status": "ok",
+            "message": "Заголовки обновлены",
+            "result": result
+        })
+    except Exception as e:
+        logger.error(f"Ошибка обновления заголовков: {e}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/status', methods=['GET'])
+def get_topic_modeling_status():
+    """
+    Получить статус последнего запуска тематического моделирования
+    
+    Returns:
+        JSON с информацией о последних кластерах и статистикой
+    """
+    try:
+        import asyncpg
+        from config_utils import get_config
+        
+        async def _get_status():
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Получаем статистику по кластерам
+            stats = await conn.fetchrow("""
+                SELECT 
+                    COUNT(*) as total_clusters,
+                    SUM(size) as total_posts,
+                    MAX(created_at) as last_update
+                FROM dedup_clusters
+            """)
+            
+            # Получаем последние кластеры
+            recent_clusters = await conn.fetch("""
+                SELECT id, title, keywords, size, created_at
+                FROM dedup_clusters
+                ORDER BY created_at DESC
+                LIMIT 10
+            """)
+            
+            await conn.close()
+            
+            return {
+                "total_clusters": stats['total_clusters'] or 0,
+                "total_posts": stats['total_posts'] or 0,
+                "last_update": stats['last_update'].isoformat() if stats['last_update'] else None,
+                "recent_clusters": [
+                    {
+                        "id": r['id'],
+                        "title": r['title'],
+                        "keywords": r['keywords'],
+                        "size": r['size'],
+                        "created_at": r['created_at'].isoformat() if r['created_at'] else None
+                    }
+                    for r in recent_clusters
+                ]
+            }
+        
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            status = loop.run_until_complete(_get_status())
+            return jsonify({
+                "status": "ok",
+                "data": status
+            })
+        finally:
+            loop.close()
+        
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса topic modeling: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/settings', methods=['GET'])
+def get_topic_modeling_settings():
+    """Получить текущие настройки Topic Modeling Pipeline."""
+    try:
+        from pro_mode.topic_modeling_service import TopicModelingConfig
+        config = TopicModelingConfig.from_config_file()
+        settings = load_topic_modeling_settings()
+        specs = get_setting_specs()
+        groups = get_setting_groups()
+        return jsonify({
+            "status": "ok",
+            "data": {
+                "values": settings,
+                "effective": asdict(config),
+                "specs": specs,
+                "groups": groups
+            }
+        })
+    except Exception as e:
+        logger.error(f"Ошибка получения настроек topic modeling: {e}")
+        return jsonify({
+            "status": "error",
+            "error": str(e)
+        }), 500
+
+
+@pro_bp.route('/api/topic-modeling/settings', methods=['POST'])
+def update_topic_modeling_settings():
+    """Обновить настройки Topic Modeling через UI."""
+    try:
+        data = request.get_json() or {}
+        if not data:
+            return jsonify({"status": "error", "error": "Нет данных для обновления"}), 400
+        settings = save_topic_modeling_settings(data)
+        from pro_mode.topic_modeling_service import TopicModelingConfig
+        config = TopicModelingConfig.from_config_file()
+        return jsonify({
+            "status": "ok",
+            "message": "Настройки сохранены",
+            "data": {
+                "values": settings,
+                "effective": asdict(config)
+            }
+        })
+    except RuntimeError as e:
+        logger.error(f"Ошибка сохранения настроек topic modeling: {e}")
+        return jsonify({"status": "error", "error": str(e)}), 500
+    except Exception as e:
+        logger.error(f"Неожиданная ошибка сохранения настроек topic modeling: {e}")
+        return jsonify({"status": "error", "error": str(e)}), 500
+
+
+@pro_bp.route('/api/topic-modeling/progress', methods=['GET'])
+def topic_modeling_progress():
+    """Возвращает текущее состояние пайплайна (для stepper/логов)."""
+    try:
+        progress = get_current_progress()
+        return jsonify({
+            "status": "ok",
+            "data": progress
+        })
+    except Exception as e:
+        logger.error(f"Ошибка получения прогресса topic modeling: {e}")
+        return jsonify({"status": "error", "error": str(e)}), 500
+
+
+@pro_bp.route('/api/topic-modeling/cancel', methods=['POST'])
+def cancel_topic_modeling():
+    """Запросить отмену текущего пайплайна."""
+    data = request.get_json() or {}
+    task_id = data.get("task_id")
+    if request_cancel(task_id):
+        return jsonify({
+            "status": "ok",
+            "message": "Отмена пайплайна запрошена"
+        })
+    return jsonify({
+        "status": "error",
+        "error": "Активный пайплайн не найден"
+    }), 404
 

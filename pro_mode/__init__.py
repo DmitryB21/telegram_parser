@@ -6,14 +6,11 @@
 import asyncio
 import logging
 import json
+import statistics
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import asyncpg
 from config_utils import get_config
-from pro_mode.embedding_service import embedding_service
-from pro_mode.deduplication_service import deduplication_service
-from pro_mode.classification_service import classification_service, onboarding_service
-
 logger = logging.getLogger(__name__)
 
 class ProModeService:
@@ -21,11 +18,15 @@ class ProModeService:
     
     def __init__(self):
         self.initialized = False
+        self._embedding_service = None
+        self._deduplication_service = None
+        self._classification_service = None
+        self._onboarding_service = None
     
     async def initialize(self):
         """Инициализация всех сервисов"""
         try:
-            await embedding_service.initialize()
+            await self._get_embedding_service().initialize()
             self.initialized = True
             logger.info("Pro-режим инициализирован")
         except Exception as e:
@@ -46,10 +47,10 @@ class ProModeService:
         
         try:
             # Классификация по темам
-            classifications = await classification_service.classify_message(message_id, text)
+            classifications = await self._get_classification_service().classify_message(message_id, text)
             
             # Дедупликация и создание/обновление событий
-            cluster_id = await deduplication_service.process_new_message(
+            cluster_id = await self._get_deduplication_service().process_new_message(
                 message_id, text, channel_id, published_at
             )
             
@@ -72,12 +73,18 @@ class ProModeService:
         
         try:
             # Поиск через Qdrant
-            results = await embedding_service.search_semantic(query, limit, filters)
+            results = await self._get_embedding_service().search_semantic(query, limit, filters)
             
             # Дополняем результаты информацией из БД
             enriched_results = []
             for result in results:
-                message_id = result['payload']['message_id']
+                payload = result.get('payload', {})
+                # Поддерживаем как post_id (из posts_search), так и message_id (из старой коллекции)
+                message_id = payload.get('message_id') or payload.get('post_id')
+                
+                if not message_id:
+                    logger.warning(f"Пропущен результат без message_id/post_id: {payload}")
+                    continue
                 
                 # Получаем полную информацию о сообщении
                 message_info = await self._get_message_info(message_id)
@@ -91,6 +98,19 @@ class ProModeService:
                         'views': message_info['views'],
                         'forwards': message_info['forwards'],
                         'topics': message_info['topics']
+                    })
+                else:
+                    # Если нет информации в БД, используем данные из payload
+                    text_preview = payload.get('text', '')[:500] if payload.get('text') else ''
+                    enriched_results.append({
+                        'message_id': message_id,
+                        'score': result['score'],
+                        'text': text_preview,
+                        'channel_name': None,
+                        'published_at': payload.get('timestamp'),
+                        'views': None,
+                        'forwards': None,
+                        'topics': []
                     })
             
             return enriched_results
@@ -250,10 +270,372 @@ class ProModeService:
             logger.error(f"Ошибка получения трендов событий: {e}")
             raise
     
+    async def get_trending_events_with_spikes(self, window_hours: int = 6, z_threshold: float = 2.0, limit: int = 20) -> List[Dict[str, Any]]:
+        """
+        Получить трендовые события (кластеры) с обнаружением всплесков интереса
+        
+        Логика:
+        - Скользящее окно window_hours часов
+        - Считаем количество сообщений события в каждом окне
+        - Если значение сильно выше среднего (z-score > threshold), помечаем всплеск
+        - Ранжируем события: всплесковые выше
+        
+        Args:
+            window_hours: Размер скользящего окна в часах (по умолчанию 6)
+            z_threshold: Порог z-score для обнаружения всплеска (по умолчанию 2.0)
+            limit: Максимальное количество событий для возврата
+            
+        Returns:
+            Список событий с информацией о всплесках
+        """
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Временной диапазон для анализа: последние 7 дней (для расчета статистики)
+            now = datetime.now(timezone.utc)
+            analysis_start = now - timedelta(days=7)
+            current_window_start = now - timedelta(hours=window_hours)
+            
+            # Получаем все события (кластеры) с их сообщениями за период анализа
+            query = """
+                SELECT 
+                    dc.cluster_id,
+                    dc.id as event_id,
+                    dc.title,
+                    dc.summary,
+                    dc.primary_topic_id,
+                    COALESCE(t.name, 'Без темы') as topic_name,
+                    COALESCE(t.color, '#808080') as topic_color,
+                    m.id as message_id,
+                    m.published_at
+                FROM dedup_clusters dc
+                JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                JOIN messages m ON cm.message_id = m.id
+                LEFT JOIN topics t ON dc.primary_topic_id = t.id
+                WHERE m.published_at >= $1
+                ORDER BY dc.cluster_id, m.published_at
+            """
+            
+            rows = await conn.fetch(query, analysis_start)
+            
+            # Группируем сообщения по событиям (кластерам)
+            events_data = {}
+            for row in rows:
+                cluster_id = row['cluster_id']
+                if cluster_id not in events_data:
+                    events_data[cluster_id] = {
+                        'cluster_id': cluster_id,
+                        'event_id': row['event_id'],
+                        'title': row['title'],
+                        'summary': row['summary'],
+                        'primary_topic_id': row['primary_topic_id'],
+                        'topic_name': row['topic_name'],
+                        'topic_color': row['topic_color'],
+                        'messages': []
+                    }
+                # Приводим datetime к timezone-aware, если он naive
+                msg_time = row['published_at']
+                if msg_time.tzinfo is None:
+                    msg_time = msg_time.replace(tzinfo=timezone.utc)
+                events_data[cluster_id]['messages'].append(msg_time)
+            
+            # Получаем информацию о каналах и схожести для всех событий одним запросом
+            channel_query = """
+                SELECT 
+                    dc.cluster_id,
+                    COUNT(DISTINCT m.channel_id) as channel_count,
+                    SUM(COALESCE(m.views_count, 0)) as total_views,
+                    SUM(COALESCE(m.forwards_count, 0)) as total_forwards,
+                    AVG(cm.similarity_score) as avg_similarity
+                FROM dedup_clusters dc
+                JOIN cluster_messages cm ON dc.cluster_id = cm.cluster_id
+                JOIN messages m ON cm.message_id = m.id
+                WHERE m.published_at >= $1
+                GROUP BY dc.cluster_id
+            """
+            channel_rows = await conn.fetch(channel_query, current_window_start)
+            channel_info = {
+                row['cluster_id']: {
+                    'channel_count': row['channel_count'],
+                    'total_views': row['total_views'],
+                    'total_forwards': row['total_forwards'],
+                    'avg_similarity': float(row['avg_similarity']) if row['avg_similarity'] is not None else 0.0
+                }
+                for row in channel_rows
+            }
+            await conn.close()
+            
+            # Анализируем каждое событие на всплески
+            results = []
+            window_delta = timedelta(hours=window_hours)
+            
+            for cluster_id, event_info in events_data.items():
+                messages = sorted(event_info['messages'])
+                
+                if len(messages) < 3:  # Минимум 3 сообщения для статистики
+                    continue
+                
+                # Разбиваем временной ряд на окна и считаем количество сообщений в каждом
+                window_counts = []
+                current_time = analysis_start
+                
+                while current_time < now:
+                    window_end = current_time + window_delta
+                    count = sum(1 for msg_time in messages if current_time <= msg_time < window_end)
+                    if count > 0:  # Учитываем только окна с сообщениями
+                        window_counts.append(count)
+                    current_time += timedelta(hours=1)  # Сдвигаем окно на 1 час
+                
+                if len(window_counts) < 3:  # Нужно минимум 3 окна для статистики
+                    continue
+                
+                # Вычисляем статистику
+                mean_count = statistics.mean(window_counts)
+                if len(window_counts) > 1:
+                    stdev_count = statistics.stdev(window_counts)
+                else:
+                    stdev_count = 0.0
+                
+                # Текущее окно (последние window_hours часов)
+                current_count = sum(1 for msg_time in messages if msg_time >= current_window_start)
+                
+                # Вычисляем z-score для текущего окна
+                if stdev_count > 0:
+                    z_score = (current_count - mean_count) / stdev_count
+                else:
+                    z_score = 0.0
+                
+                # Определяем всплеск
+                is_spike = z_score > z_threshold
+                
+                # Общая статистика по событию
+                total_messages = len(messages)
+                recent_messages = current_count
+                
+                # Получаем информацию о каналах и схожести
+                info = channel_info.get(cluster_id, {
+                    'channel_count': 0,
+                    'total_views': 0,
+                    'total_forwards': 0,
+                    'avg_similarity': 0.0
+                })
+                
+                # Рассчитываем популярность (с бонусом за всплеск)
+                popularity_score = (
+                    total_messages * 0.4 +
+                    recent_messages * 0.3 +
+                    info['channel_count'] * 2 * 0.2 +
+                    (z_score * 10 if is_spike else 0) * 0.1  # Бонус за всплеск
+                )
+                
+                results.append({
+                    'cluster_id': cluster_id,
+                    'event_id': event_info['event_id'],
+                    'title': event_info['title'] or 'Без названия',
+                    'summary': event_info['summary'] or '',
+                    'topic_id': event_info['primary_topic_id'],
+                    'topic_name': event_info['topic_name'],
+                    'topic_color': event_info['topic_color'],
+                    'total_messages': total_messages,
+                    'recent_messages': recent_messages,  # В последнем окне
+                    'channel_count': info['channel_count'],
+                    'total_views': info['total_views'],
+                    'total_forwards': info['total_forwards'],
+                    'avg_similarity': round(info['avg_similarity'], 3),
+                    'mean_count': round(mean_count, 2),
+                    'stdev_count': round(stdev_count, 2),
+                    'current_count': current_count,
+                    'z_score': round(z_score, 2),
+                    'is_spike': is_spike,
+                    'spike_intensity': round(z_score, 2) if is_spike else 0.0,
+                    'popularity_score': round(popularity_score, 1),
+                    'window_hours': window_hours,
+                    'first_mention_at': messages[0].isoformat() if messages else None,
+                    'last_mention_at': messages[-1].isoformat() if messages else None
+                })
+            
+            # Сортируем: сначала всплесковые (по z-score), потом остальные (по popularity_score)
+            results.sort(key=lambda x: (
+                not x['is_spike'],  # Всплесковые первыми
+                -x['z_score'] if x['is_spike'] else -x['popularity_score']  # По убыванию
+            ))
+            
+            return results[:limit]
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения трендовых событий со всплесками: {e}", exc_info=True)
+            raise
+    
+    async def get_trending_topics_with_spikes(self, window_hours: int = 6, z_threshold: float = 2.0, limit: int = 20) -> List[Dict[str, Any]]:
+        """
+        Получить трендовые темы с обнаружением всплесков интереса
+        
+        Логика:
+        - Скользящее окно window_hours часов
+        - Считаем количество постов темы в каждом окне
+        - Если значение сильно выше среднего (z-score > threshold), помечаем всплеск
+        - Ранжируем темы: всплесковые выше
+        
+        Args:
+            window_hours: Размер скользящего окна в часах (по умолчанию 6)
+            z_threshold: Порог z-score для обнаружения всплеска (по умолчанию 2.0)
+            limit: Максимальное количество тем для возврата
+            
+        Returns:
+            Список тем с информацией о всплесках
+        """
+        try:
+            config = get_config()
+            conn = await asyncpg.connect(dsn=config['postgresql']['dsn'])
+            
+            # Временной диапазон для анализа: последние 7 дней (для расчета статистики)
+            # Используем UTC для консистентности с данными из БД
+            now = datetime.now(timezone.utc)
+            analysis_start = now - timedelta(days=7)
+            
+            # Получаем все темы с их сообщениями за период анализа
+            query = """
+                SELECT 
+                    t.id as topic_id,
+                    t.name as topic_name,
+                    t.description as topic_description,
+                    t.color as topic_color,
+                    m.id as message_id,
+                    m.published_at
+                FROM topics t
+                JOIN message_topics mt ON t.id = mt.topic_id
+                JOIN messages m ON mt.message_id = m.id
+                WHERE m.published_at >= $1
+                ORDER BY t.id, m.published_at
+            """
+            
+            rows = await conn.fetch(query, analysis_start)
+            
+            # Группируем сообщения по темам
+            topics_data = {}
+            for row in rows:
+                topic_id = row['topic_id']
+                if topic_id not in topics_data:
+                    topics_data[topic_id] = {
+                        'topic_id': topic_id,
+                        'topic_name': row['topic_name'],
+                        'topic_description': row['topic_description'],
+                        'topic_color': row['topic_color'],
+                        'messages': []
+                    }
+                # Приводим datetime к timezone-aware, если он naive
+                msg_time = row['published_at']
+                if msg_time.tzinfo is None:
+                    # Если naive, предполагаем UTC
+                    msg_time = msg_time.replace(tzinfo=timezone.utc)
+                topics_data[topic_id]['messages'].append(msg_time)
+            
+            # Получаем информацию о каналах для всех тем одним запросом
+            current_window_start = now - timedelta(hours=window_hours)
+            channel_query = """
+                SELECT 
+                    mt.topic_id,
+                    COUNT(DISTINCT m.channel_id) as channel_count
+                FROM message_topics mt
+                JOIN messages m ON mt.message_id = m.id
+                WHERE m.published_at >= $1
+                GROUP BY mt.topic_id
+            """
+            channel_rows = await conn.fetch(channel_query, current_window_start)
+            channel_counts = {row['topic_id']: row['channel_count'] for row in channel_rows}
+            await conn.close()
+            
+            # Анализируем каждую тему на всплески
+            results = []
+            window_delta = timedelta(hours=window_hours)
+            
+            for topic_id, topic_info in topics_data.items():
+                messages = sorted(topic_info['messages'])
+                
+                if len(messages) < 3:  # Минимум 3 сообщения для статистики
+                    continue
+                
+                # Разбиваем временной ряд на окна и считаем количество сообщений в каждом
+                window_counts = []
+                current_time = analysis_start
+                
+                while current_time < now:
+                    window_end = current_time + window_delta
+                    count = sum(1 for msg_time in messages if current_time <= msg_time < window_end)
+                    if count > 0:  # Учитываем только окна с сообщениями
+                        window_counts.append(count)
+                    current_time += timedelta(hours=1)  # Сдвигаем окно на 1 час
+                
+                if len(window_counts) < 3:  # Нужно минимум 3 окна для статистики
+                    continue
+                
+                # Вычисляем статистику
+                mean_count = statistics.mean(window_counts)
+                if len(window_counts) > 1:
+                    stdev_count = statistics.stdev(window_counts)
+                else:
+                    stdev_count = 0.0
+                
+                # Текущее окно (последние window_hours часов)
+                current_count = sum(1 for msg_time in messages if msg_time >= current_window_start)
+                
+                # Вычисляем z-score для текущего окна
+                if stdev_count > 0:
+                    z_score = (current_count - mean_count) / stdev_count
+                else:
+                    z_score = 0.0
+                
+                # Определяем всплеск
+                is_spike = z_score > z_threshold
+                
+                # Общая статистика по теме
+                total_messages = len(messages)
+                recent_messages = current_count
+                channel_count = channel_counts.get(topic_id, 0)
+                
+                # Рассчитываем популярность (с бонусом за всплеск)
+                popularity_score = (
+                    total_messages * 0.4 +
+                    recent_messages * 0.3 +
+                    channel_count * 2 * 0.2 +
+                    (z_score * 10 if is_spike else 0) * 0.1  # Бонус за всплеск
+                )
+                
+                results.append({
+                    'topic_id': topic_id,
+                    'topic_name': topic_info['topic_name'],
+                    'topic_description': topic_info['topic_description'],
+                    'topic_color': topic_info['topic_color'],
+                    'total_messages': total_messages,
+                    'recent_messages': recent_messages,  # В последнем окне
+                    'channel_count': channel_count,
+                    'mean_count': round(mean_count, 2),
+                    'stdev_count': round(stdev_count, 2),
+                    'current_count': current_count,
+                    'z_score': round(z_score, 2),
+                    'is_spike': is_spike,
+                    'spike_intensity': round(z_score, 2) if is_spike else 0.0,
+                    'popularity_score': round(popularity_score, 1),
+                    'window_hours': window_hours
+                })
+            
+            # Сортируем: сначала всплесковые (по z-score), потом остальные (по popularity_score)
+            results.sort(key=lambda x: (
+                not x['is_spike'],  # Всплесковые первыми
+                -x['z_score'] if x['is_spike'] else -x['popularity_score']  # По убыванию
+            ))
+            
+            return results[:limit]
+            
+        except Exception as e:
+            logger.error(f"Ошибка получения трендовых тем со всплесками: {e}", exc_info=True)
+            raise
+    
     async def get_trending_topics(self, period: str = 'daily', limit: int = 10) -> List[Dict[str, Any]]:
-        """Получить трендовые темы (deprecated, используйте get_trending_events)"""
-        # Оставляем для обратной совместимости, но перенаправляем на события
-        return await self.get_trending_events(period, limit)
+        """Получить трендовые темы (deprecated, используйте get_trending_topics_with_spikes)"""
+        # Используем новую логику со всплесками
+        return await self.get_trending_topics_with_spikes(window_hours=6, z_threshold=2.0, limit=limit)
     
     async def get_topic_connections(self, topic_id: int, limit: int = 10) -> List[Dict[str, Any]]:
         """Получить связи между темами на основе совместного упоминания в сообщениях"""
@@ -547,7 +929,7 @@ class ProModeService:
         """Получить персонализированную ленту событий"""
         try:
             # Получаем предпочтения пользователя
-            preferences = await onboarding_service.get_user_preferences(user_id)
+            preferences = await self._get_onboarding_service().get_user_preferences(user_id)
             
             # Применяем фильтры на основе предпочтений только если явно не указан topic_id
             if preferences and preferences['selected_topics'] and filters and 'topic_id' not in filters:
@@ -557,7 +939,7 @@ class ProModeService:
                 filters = {}
             
             # Получаем события
-            events = await deduplication_service.get_event_clusters(limit, offset, filters)
+            events = await self._get_deduplication_service().get_event_clusters(limit, offset, filters)
             
             return events
             
@@ -706,6 +1088,34 @@ class ProModeService:
         except Exception as e:
             logger.error(f"Ошибка получения информации о сообщении: {e}")
             return None
+
+    def _get_embedding_service(self):
+        """Lazy-инициализация embedding_service"""
+        if self._embedding_service is None:
+            from pro_mode.embedding_service import embedding_service
+            self._embedding_service = embedding_service
+        return self._embedding_service
+
+    def _get_deduplication_service(self):
+        """Lazy-инициализация deduplication_service"""
+        if self._deduplication_service is None:
+            from pro_mode.deduplication_service import deduplication_service
+            self._deduplication_service = deduplication_service
+        return self._deduplication_service
+
+    def _get_classification_service(self):
+        """Lazy-инициализация classification_service"""
+        if self._classification_service is None:
+            from pro_mode.classification_service import classification_service
+            self._classification_service = classification_service
+        return self._classification_service
+
+    def _get_onboarding_service(self):
+        """Lazy-инициализация onboarding_service"""
+        if self._onboarding_service is None:
+            from pro_mode.classification_service import onboarding_service
+            self._onboarding_service = onboarding_service
+        return self._onboarding_service
 
 # Глобальный экземпляр сервиса
 pro_mode_service = ProModeService()
