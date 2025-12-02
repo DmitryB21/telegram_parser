@@ -51,6 +51,11 @@ artifacts/cluster/
 *.sqlite
 *.sqlite3
 
+# CSV files (большие файлы данных)
+DB_process/*.csv
+channel_sources/*.csv
+docs/-C
+
 # OS
 .DS_Store
 Thumbs.db
