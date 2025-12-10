@@ -65,15 +65,40 @@ redis_kwargs = {
     'host': REDIS_HOST,
     'port': REDIS_PORT,
     'db': REDIS_DB,
-    'decode_responses': True
+    'decode_responses': True,
+    'socket_connect_timeout': 5,
+    'socket_timeout': 5
 }
 
-# Добавляем пароль, если он указан
+# Добавляем пароль, если он указан (проверяем и из .env, и из переменных окружения)
 REDIS_PASSWORD = os.environ.get('REDIS_PASSWORD', None)
 if REDIS_PASSWORD:
     redis_kwargs['password'] = REDIS_PASSWORD
 
 redis_conn = Redis(**redis_kwargs)
+
+# Функция для переподключения к Redis (если подключение потеряно)
+def get_redis_connection():
+    """Получить рабочее подключение к Redis, переподключиться при необходимости"""
+    global redis_conn
+    try:
+        redis_conn.ping()
+        return redis_conn
+    except Exception:
+        # Переподключаемся
+        redis_kwargs_reconnect = {
+            'host': REDIS_HOST,
+            'port': REDIS_PORT,
+            'db': REDIS_DB,
+            'decode_responses': True,
+            'socket_connect_timeout': 5,
+            'socket_timeout': 5
+        }
+        REDIS_PASSWORD_RECONNECT = os.environ.get('REDIS_PASSWORD', None)
+        if REDIS_PASSWORD_RECONNECT:
+            redis_kwargs_reconnect['password'] = REDIS_PASSWORD_RECONNECT
+        redis_conn = Redis(**redis_kwargs_reconnect)
+        return redis_conn
 
 # Глобальные переменные для хранения клиент-менеджера и поисковика
 client_manager = None
@@ -487,50 +512,79 @@ async def get_channels():
 @app.route('/api/v1/tasks/list', methods=['GET'])
 def list_tasks():
     """Получение списка всех задач из Redis"""
-    tasks_list = []
-    
-    # Получаем все ключи задач из Redis
-    task_keys = redis_conn.keys("task_status:*")
-    
-    for key in task_keys:
-        task_id = key.split(":", 1)[1]  # Извлекаем ID задачи из ключа
-        status_data_raw = redis_conn.hgetall(key)
+    try:
+        tasks_list = []
         
-        if not status_data_raw:
-            continue
-            
-        # Обработка данных из Redis
+        # Получаем рабочее подключение к Redis (с переподключением при необходимости)
         try:
-            progress = json.loads(status_data_raw.get('progress', '{}'))
-        except json.JSONDecodeError:
-            progress = {}
-            
-        task_info = {
-            'task_id': task_id,
-            'status': status_data_raw.get('status', 'unknown'),
-            'updated_at': status_data_raw.get('updated_at'),
-            'start_time': status_data_raw.get('start_time'),
-            'progress': progress,
-            'error': status_data_raw.get('error')
-        }
+            r = get_redis_connection()
+        except Exception as redis_error:
+            return jsonify({
+                'error': 'Redis недоступен',
+                'message': f'Не удалось подключиться к Redis: {str(redis_error)}',
+                'tasks': []
+            }), 500
         
-        # Добавление информации о длительности
-        if status_data_raw.get('start_time') and status_data_raw.get('updated_at'):
+        # Получаем все ключи задач из Redis
+        try:
+            task_keys = r.keys("task_status:*")
+        except Exception as e:
+            return jsonify({
+                'error': 'Ошибка получения задач из Redis',
+                'message': str(e),
+                'tasks': []
+            }), 500
+        
+        for key in task_keys:
             try:
-                start = datetime.fromisoformat(status_data_raw['start_time'])
-                updated = datetime.fromisoformat(status_data_raw['updated_at'])
-                duration = (updated - start).total_seconds()
-                task_info['duration'] = duration
-            except (ValueError, TypeError):
-                # В случае ошибки парсинга дат
-                task_info['duration'] = None
+                task_id = key.split(":", 1)[1]  # Извлекаем ID задачи из ключа
+                status_data_raw = r.hgetall(key)
+                
+                if not status_data_raw:
+                    continue
+                    
+                # Обработка данных из Redis
+                try:
+                    progress = json.loads(status_data_raw.get('progress', '{}'))
+                except json.JSONDecodeError:
+                    progress = {}
+                    
+                task_info = {
+                    'task_id': task_id,
+                    'status': status_data_raw.get('status', 'unknown'),
+                    'updated_at': status_data_raw.get('updated_at'),
+                    'start_time': status_data_raw.get('start_time'),
+                    'progress': progress,
+                    'error': status_data_raw.get('error')
+                }
+                
+                # Добавление информации о длительности
+                if status_data_raw.get('start_time') and status_data_raw.get('updated_at'):
+                    try:
+                        start = datetime.fromisoformat(status_data_raw['start_time'])
+                        updated = datetime.fromisoformat(status_data_raw['updated_at'])
+                        duration = (updated - start).total_seconds()
+                        task_info['duration'] = duration
+                    except (ValueError, TypeError):
+                        # В случае ошибки парсинга дат
+                        task_info['duration'] = None
+                
+                tasks_list.append(task_info)
+            except Exception as e:
+                # Пропускаем задачу с ошибкой, но логируем
+                print(f"Ошибка обработки задачи {key}: {e}")
+                continue
         
-        tasks_list.append(task_info)
-    
-    # Сортировка по времени начала (последние первые)
-    tasks_list.sort(key=lambda x: x.get('start_time', ''), reverse=True)
-    
-    return jsonify({'tasks': tasks_list})
+        # Сортировка по времени начала (последние первые)
+        tasks_list.sort(key=lambda x: x.get('start_time', ''), reverse=True)
+        
+        return jsonify({'tasks': tasks_list})
+    except Exception as e:
+        return jsonify({
+            'error': 'Внутренняя ошибка сервера',
+            'message': str(e),
+            'tasks': []
+        }), 500
 
 @app.route('/api/v1/tasks/clear-completed', methods=['POST'])
 def clear_completed_tasks():
@@ -983,16 +1037,52 @@ if __name__ == '__main__':
         """Проверка состояния Redis"""
         try:
             import redis
+            from redis.exceptions import AuthenticationError, ConnectionError, TimeoutError
             from config_utils import get_config
             config = get_config()
             redis_host = config['redis'].get('host', 'localhost')
             redis_port = int(config['redis'].get('port', 6379))
+            redis_db = int(config['redis'].get('db', 0))
             
-            r = redis.Redis(host=redis_host, port=redis_port, decode_responses=True)
+            # Создаем подключение с теми же параметрами, что и основное
+            redis_kwargs = {
+                'host': redis_host,
+                'port': redis_port,
+                'db': redis_db,
+                'decode_responses': True,
+                'socket_connect_timeout': 5,
+                'socket_timeout': 5
+            }
+            
+            # Добавляем пароль, если он указан
+            redis_password = os.environ.get('REDIS_PASSWORD', None)
+            if redis_password:
+                redis_kwargs['password'] = redis_password
+            
+            r = redis.Redis(**redis_kwargs)
             r.ping()
             return jsonify({'status': 'ok', 'message': 'Redis доступен'}), 200
+        except AuthenticationError as e:
+            return jsonify({
+                'status': 'error', 
+                'message': f'Ошибка аутентификации Redis: {str(e)}. Проверьте пароль в REDIS_PASSWORD.'
+            }), 500
+        except ConnectionError as e:
+            return jsonify({
+                'status': 'error', 
+                'message': f'Не удалось подключиться к Redis: {str(e)}. Проверьте, что Redis запущен на {redis_host}:{redis_port}.'
+            }), 500
+        except TimeoutError as e:
+            return jsonify({
+                'status': 'error', 
+                'message': f'Таймаут подключения к Redis: {str(e)}. Redis не отвечает.'
+            }), 500
         except Exception as e:
-            return jsonify({'status': 'error', 'message': str(e)}), 500
+            return jsonify({
+                'status': 'error', 
+                'message': f'Ошибка Redis: {str(e)}',
+                'error_type': type(e).__name__
+            }), 500
 
     @app.route('/api/health/postgres', methods=['GET'])
     def health_postgres():
